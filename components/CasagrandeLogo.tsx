@@ -11,15 +11,15 @@ export function CasagrandeLogo({
 }: CasagrandeLogoProps) {
   if (variant === 'sidebar-header') {
     return (
-      <div className="min-w-0 flex items-center">
+      <div className="min-w-0 flex-1 flex items-center pl-0.5">
         <Image
-          src="/assets/casagrande-logo.png"
+          src="/assets/casagrande-logo-dark.png"
           alt="Casagrande Transportes e Locações"
           width={275}
           height={66}
           priority
           referrerPolicy="no-referrer"
-          className="h-9 w-auto max-w-[172px] object-contain object-left"
+          className="h-[34px] w-auto max-w-[176px] object-contain object-left"
         />
       </div>
     );
@@ -29,7 +29,7 @@ export function CasagrandeLogo({
     return (
       <div className="px-2 py-1.5">
         <Image
-          src="/assets/casagrande-logo.png"
+          src="/assets/casagrande-logo-dark.png"
           alt="Casagrande Transportes e Locações"
           width={275}
           height={66}

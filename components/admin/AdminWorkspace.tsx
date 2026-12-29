@@ -262,7 +262,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
         {/* Cabeçalho da Sidebar: Logo + Botão Retrátil */}
         <div
           className={`h-[70px] flex items-center border-b border-white/[0.08] shrink-0 ${
-            sidebarCollapsed ? 'justify-center px-3' : 'justify-between gap-2 px-4'
+            sidebarCollapsed ? 'justify-center px-3' : 'justify-between gap-3 px-4'
           }`}
         >
           {!sidebarCollapsed && <CasagrandeLogo variant="sidebar-header" />}
