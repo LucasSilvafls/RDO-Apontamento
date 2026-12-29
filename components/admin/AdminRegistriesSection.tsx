@@ -550,7 +550,7 @@ export function AdminRegistriesSection({
           <div className="p-4 sm:p-5 border-b border-[#e8eeea] flex items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-sm font-bold text-[#0f1f17]">
-                Encarregados e Administradores
+                Encarregados, Gestores e Administradores
               </h3>
               <p className="text-xs text-[#5d7066]">
                 Controle de perfis RBAC e frente padrão de cada encarregado
@@ -585,8 +585,12 @@ export function AdminRegistriesSection({
                 <div>
                   <p className="text-sm font-semibold text-[#0f1f17]">{p.nome}</p>
                   <p className="text-xs text-[#5d7066]">
-                    {p.role === 'admin' ? 'ADM (Escritório)' : 'Encarregado (Campo)'} · Mat.{' '}
-                    <span className="font-mono">{p.matricula || '—'}</span> · {p.email}
+                    {p.role === 'admin'
+                      ? 'ADM (Escritório)'
+                      : p.role === 'gestor'
+                        ? 'Gestor'
+                        : 'Encarregado (Campo)'}{' '}
+                    · Mat. <span className="font-mono">{p.matricula || '—'}</span> · {p.email}
                   </p>
                 </div>
                 <button
@@ -851,13 +855,13 @@ export function AdminRegistriesSection({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#131a16] mb-1">
-                    Matrícula
+                    Matrícula (opcional)
                   </label>
                   <input
                     type="text"
-                    required
                     value={userForm.matricula}
                     onChange={(e) => setUserForm({ ...userForm, matricula: e.target.value })}
+                    placeholder="Ex: 1042"
                     className="w-full min-h-[42px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-sm"
                   />
                 </div>
@@ -869,6 +873,7 @@ export function AdminRegistriesSection({
                     className="w-full min-h-[42px] rounded-xl border border-[#cfd7cf] px-3 text-sm"
                   >
                     <option value="encarregado">Encarregado</option>
+                    <option value="gestor">Gestor</option>
                     <option value="admin">ADM</option>
                   </select>
                 </div>

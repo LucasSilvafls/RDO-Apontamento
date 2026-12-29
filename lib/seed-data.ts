@@ -49,6 +49,16 @@ export const SEED_PROFILES: Profile[] = [
     created_at: '2026-01-10T08:00:00Z',
   },
   {
+    id: 'prof-gest-1',
+    nome: 'Roberto Lima',
+    matricula: '0025',
+    email: 'gestor@casagrande.com.br',
+    role: 'gestor',
+    frente_padrao_id: null,
+    ativo: true,
+    created_at: '2026-01-10T08:00:00Z',
+  },
+  {
     id: 'prof-adm-1',
     nome: 'Carla Mendes',
     matricula: '0012',

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assertAdminRole,
+  assertManagementRole,
   buildAdminRdoDetails,
   calculateArea,
   calculateDirect,
@@ -14,7 +15,9 @@ import {
   computeOperationalAnalytics,
   filterAdminRdos,
   formatFormulaSummary,
+  isManagementRole,
   normalizeEquipmentLabel,
+  normalizeUserRole,
   resolveDateRange,
   resolveDmtActivity,
   stripTariffsForField,
@@ -95,14 +98,32 @@ test('stripTariffsForField completely removes preco_1_50 from field catalog', ()
   }
 });
 
-test('RBAC guards block encarregado from admin operations and locked RDO edits', () => {
+test('RBAC guards separate encarregado, gestor, and admin permissions properly', () => {
   const encarregado = SEED_PROFILES.find((p) => p.role === 'encarregado')!;
+  const gestor = SEED_PROFILES.find((p) => p.role === 'gestor')!;
   const admin = SEED_PROFILES.find((p) => p.role === 'admin')!;
 
+  assert.equal(normalizeUserRole('admin'), 'admin');
+  assert.equal(normalizeUserRole('gestor'), 'gestor');
+  assert.equal(normalizeUserRole('encarregado'), 'encarregado');
+  assert.equal(normalizeUserRole('unknown'), 'encarregado');
+
+  assert.equal(isManagementRole('admin'), true);
+  assert.equal(isManagementRole('gestor'), true);
+  assert.equal(isManagementRole('encarregado'), false);
+
+  // Strict admin-only operations (Cadastros, Tarifas, Usuários)
   assert.throws(() => assertAdminRole(encarregado));
+  assert.throws(() => assertAdminRole(gestor));
   assert.doesNotThrow(() => assertAdminRole(admin));
 
+  // Management panels (Indicadores, Analítico, Fila de Conferência)
+  assert.throws(() => assertManagementRole(encarregado));
+  assert.doesNotThrow(() => assertManagementRole(gestor));
+  assert.doesNotThrow(() => assertManagementRole(admin));
+
   assert.equal(canEditRdo(encarregado, { travado: true }), false);
+  assert.equal(canEditRdo(gestor, { travado: true }), true);
   assert.equal(canEditRdo(admin, { travado: true }), true);
 });
 

@@ -69,9 +69,11 @@ function getInitials(name: string): string {
 }
 
 export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps) {
+  const isAdmin = user.role === 'admin';
   const [section, setSection] = useState<'dashboard' | 'analitico' | 'conferencia' | 'cadastros'>(
     'dashboard'
   );
+  const activeSection = !isAdmin && section === 'cadastros' ? 'dashboard' : section;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [allRdos, setAllRdos] = useState<AdminRdoDetail[]>([]);
@@ -203,24 +205,26 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
       icon: <ClipboardCheck className="h-[18px] w-[18px]" />,
       counter: pendentesGlobal,
     },
-    { id: 'cadastros', label: 'Cadastros e Tarifas', icon: <Database className="h-[18px] w-[18px]" /> },
+    ...(isAdmin
+      ? [{ id: 'cadastros' as const, label: 'Cadastros e Tarifas', icon: <Database className="h-[18px] w-[18px]" /> }]
+      : []),
   ];
 
   const sectionTitle =
-    section === 'dashboard'
+    activeSection === 'dashboard'
       ? 'Painel de Indicadores'
-      : section === 'analitico'
+      : activeSection === 'analitico'
         ? 'Dashboard Analítico'
-        : section === 'conferencia'
+        : activeSection === 'conferencia'
           ? 'Fila de Conferência'
           : 'Cadastros e Tarifas';
 
   const sectionSubtitle =
-    section === 'dashboard'
+    activeSection === 'dashboard'
       ? 'Visão executiva da produção financeira e física — Preço 1,50%'
-      : section === 'analitico'
+      : activeSection === 'analitico'
         ? 'Volume executado por frente construtiva e telemetria de horímetros'
-        : section === 'conferencia'
+        : activeSection === 'conferencia'
           ? 'Auditoria de medições, edição controlada e aprovação de RDOs'
           : 'Catálogo SAP Proposta 11.136, frentes, fazendas e equipe';
 
@@ -236,7 +240,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
         {/* Navegação Principal */}
         <nav aria-label="Navegação administrativa" className="flex-1 px-3 py-3 space-y-1">
           {navItems.map((item) => {
-            const active = section === item.id;
+            const active = activeSection === item.id;
             return (
               <button
                 key={item.id}
@@ -276,7 +280,9 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-white truncate">{user.nome}</p>
-              <p className="text-[11px] text-[#94b5a4] truncate">Escritório ADM · Arauco</p>
+              <p className="text-[11px] text-[#94b5a4] truncate">
+                {isAdmin ? 'Escritório ADM · Arauco' : 'Gestor · Arauco'}
+              </p>
             </div>
           </div>
           <button
@@ -309,7 +315,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
             </div>
             <nav className="flex-1 p-3 space-y-1">
               {navItems.map((item) => {
-                const active = section === item.id;
+                const active = activeSection === item.id;
                 return (
                   <button
                     key={item.id}
@@ -405,7 +411,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
         {/* Conteúdo Dinâmico da Seção Ativa */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full space-y-6">
           {/* Barra Unificada de Período e Filtros (para Indicadores, Analítico e Conferência) */}
-          {section !== 'cadastros' && (
+          {activeSection !== 'cadastros' && (
             <section
               aria-label="Filtros de período e operação"
               className="bg-white border border-[#e2e8e4] rounded-2xl px-4 sm:px-5 py-3.5 shadow-[0_1px_2px_rgba(4,51,29,0.03)] space-y-3 no-print"
@@ -542,13 +548,13 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
             </section>
           )}
 
-          {section === 'dashboard' && (
+          {activeSection === 'dashboard' && (
             <AdminDashboardSection metrics={metrics} periodLabel={periodLabel} />
           )}
-          {section === 'analitico' && (
+          {activeSection === 'analitico' && (
             <AdminAnalyticsSection analytics={operationalAnalytics} periodLabel={periodLabel} />
           )}
-          {section === 'conferencia' && (
+          {activeSection === 'conferencia' && (
             <AdminConferenceSection
               admin={user}
               rdos={filteredRdos}
@@ -558,7 +564,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
               onToast={onToast}
             />
           )}
-          {section === 'cadastros' && (
+          {activeSection === 'cadastros' && isAdmin && (
             <AdminRegistriesSection
               admin={user}
               activities={activities}

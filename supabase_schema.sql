@@ -9,7 +9,7 @@ create table if not exists public.profiles (
   nome text not null,
   matricula text unique,
   email text,
-  role text not null check (role in ('encarregado', 'admin')),
+  role text not null check (role in ('encarregado', 'gestor', 'admin')),
   frente_padrao_id uuid,
   ativo boolean not null default true,
   created_at timestamptz not null default now()
@@ -148,6 +148,25 @@ $$;
 revoke all on function private.is_admin() from public;
 grant execute on function private.is_admin() to authenticated;
 
+create or replace function private.is_admin_or_gestor()
+returns boolean
+language sql
+security definer
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role in ('admin', 'gestor')
+      and ativo = true
+  );
+$$;
+
+revoke all on function private.is_admin_or_gestor() from public;
+grant execute on function private.is_admin_or_gestor() to authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.cadastros_auxiliares enable row level security;
 alter table public.atividades enable row level security;
@@ -157,11 +176,25 @@ alter table public.rdo_itens enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.configuracoes enable row level security;
 
--- 1) profiles: usuário lê próprio perfil; admin lê e gerencia todos
+-- Permissões explícitas na Data API (controladas pelas políticas RLS abaixo)
+grant select, insert, update, delete on
+  public.profiles,
+  public.cadastros_auxiliares,
+  public.atividades,
+  public.atividade_tarifas,
+  public.rdos,
+  public.rdo_itens,
+  public.audit_logs,
+  public.configuracoes
+to authenticated, service_role;
+
+revoke truncate on all tables in schema public from anon, authenticated;
+
+-- 1) profiles: usuário lê próprio perfil; admin e gestor leem todos; somente admin gerencia
 drop policy if exists "profiles_select" on public.profiles;
 create policy "profiles_select" on public.profiles
   for select to authenticated
-  using (id = (select auth.uid()) or private.is_admin());
+  using (id = (select auth.uid()) or private.is_admin_or_gestor());
 
 drop policy if exists "profiles_insert_admin" on public.profiles;
 create policy "profiles_insert_admin" on public.profiles
@@ -179,12 +212,28 @@ create policy "profiles_delete_admin" on public.profiles
   for delete to authenticated
   using (private.is_admin());
 
--- 2) atividade_tarifas: SOMENTE ADMIN pode ler ou escrever (NUNCA exposto ao campo)
+-- 2) atividade_tarifas: ADM e Gestor leem; SOMENTE ADMIN escreve (NUNCA exposto ao campo)
 drop policy if exists "tarifas_apenas_admin" on public.atividade_tarifas;
-create policy "tarifas_apenas_admin" on public.atividade_tarifas
-  for all to authenticated
+drop policy if exists "tarifas_select_gestao" on public.atividade_tarifas;
+create policy "tarifas_select_gestao" on public.atividade_tarifas
+  for select to authenticated
+  using (private.is_admin_or_gestor());
+
+drop policy if exists "tarifas_insert_admin" on public.atividade_tarifas;
+create policy "tarifas_insert_admin" on public.atividade_tarifas
+  for insert to authenticated
+  with check (private.is_admin());
+
+drop policy if exists "tarifas_update_admin" on public.atividade_tarifas;
+create policy "tarifas_update_admin" on public.atividade_tarifas
+  for update to authenticated
   using (private.is_admin())
   with check (private.is_admin());
+
+drop policy if exists "tarifas_delete_admin" on public.atividade_tarifas;
+create policy "tarifas_delete_admin" on public.atividade_tarifas
+  for delete to authenticated
+  using (private.is_admin());
 
 -- 3) atividades: autenticados leem; somente admin escreve
 drop policy if exists "atividades_leitura_autenticados" on public.atividades;
@@ -252,11 +301,11 @@ create policy "configuracoes_delete_admin" on public.configuracoes
   for delete to authenticated
   using (private.is_admin());
 
--- 6) rdos: encarregado cria e lê apenas os seus; IMUTÁVEL pós-envio; admin gerencia tudo
+-- 6) rdos: encarregado cria e lê apenas os seus; IMUTÁVEL pós-envio; admin e gestor conferem; somente admin exclui
 drop policy if exists "rdos_select" on public.rdos;
 create policy "rdos_select" on public.rdos
   for select to authenticated
-  using (private.is_admin() or encarregado_id = (select auth.uid()));
+  using (private.is_admin_or_gestor() or encarregado_id = (select auth.uid()));
 
 drop policy if exists "rdos_insert_encarregado" on public.rdos;
 create policy "rdos_insert_encarregado" on public.rdos
@@ -266,20 +315,20 @@ create policy "rdos_insert_encarregado" on public.rdos
 drop policy if exists "rdos_update_admin" on public.rdos;
 create policy "rdos_update_admin" on public.rdos
   for update to authenticated
-  using (private.is_admin())
-  with check (private.is_admin());
+  using (private.is_admin_or_gestor())
+  with check (private.is_admin_or_gestor());
 
 drop policy if exists "rdos_delete_admin" on public.rdos;
 create policy "rdos_delete_admin" on public.rdos
   for delete to authenticated
   using (private.is_admin());
 
--- 7) rdo_itens: encarregado insere nos próprios RDOs e lê os seus; somente admin atualiza/deleta
+-- 7) rdo_itens: encarregado insere nos próprios RDOs e lê os seus; admin e gestor conferem/editam
 drop policy if exists "rdo_itens_select" on public.rdo_itens;
 create policy "rdo_itens_select" on public.rdo_itens
   for select to authenticated
   using (
-    private.is_admin() or exists (
+    private.is_admin_or_gestor() or exists (
       select 1 from public.rdos r
       where r.id = rdo_id and r.encarregado_id = (select auth.uid())
     )
@@ -289,7 +338,7 @@ drop policy if exists "rdo_itens_insert" on public.rdo_itens;
 create policy "rdo_itens_insert" on public.rdo_itens
   for insert to authenticated
   with check (
-    private.is_admin() or exists (
+    private.is_admin_or_gestor() or exists (
       select 1 from public.rdos r
       where r.id = rdo_id and r.encarregado_id = (select auth.uid())
     )
@@ -298,20 +347,36 @@ create policy "rdo_itens_insert" on public.rdo_itens
 drop policy if exists "rdo_itens_update_admin" on public.rdo_itens;
 create policy "rdo_itens_update_admin" on public.rdo_itens
   for update to authenticated
-  using (private.is_admin())
-  with check (private.is_admin());
+  using (private.is_admin_or_gestor())
+  with check (private.is_admin_or_gestor());
 
 drop policy if exists "rdo_itens_delete_admin" on public.rdo_itens;
 create policy "rdo_itens_delete_admin" on public.rdo_itens
   for delete to authenticated
-  using (private.is_admin());
+  using (private.is_admin_or_gestor());
 
--- 8) audit_logs: somente admin lê e insere
+-- 8) audit_logs: admin e gestor leem e registram conferências; somente admin altera/exclui
 drop policy if exists "audit_apenas_admin" on public.audit_logs;
-create policy "audit_apenas_admin" on public.audit_logs
-  for all to authenticated
+drop policy if exists "audit_select_gestao" on public.audit_logs;
+create policy "audit_select_gestao" on public.audit_logs
+  for select to authenticated
+  using (private.is_admin_or_gestor());
+
+drop policy if exists "audit_insert_gestao" on public.audit_logs;
+create policy "audit_insert_gestao" on public.audit_logs
+  for insert to authenticated
+  with check (private.is_admin_or_gestor());
+
+drop policy if exists "audit_update_admin" on public.audit_logs;
+create policy "audit_update_admin" on public.audit_logs
+  for update to authenticated
   using (private.is_admin())
   with check (private.is_admin());
+
+drop policy if exists "audit_delete_admin" on public.audit_logs;
+create policy "audit_delete_admin" on public.audit_logs
+  for delete to authenticated
+  using (private.is_admin());
 
 -- =============================================================================
 -- VIEW FINANCEIRA EXCLUSIVA ADM (security_invoker respeita RLS de atividade_tarifas)
@@ -341,6 +406,8 @@ join public.rdos r on r.id = i.rdo_id
 join public.profiles p on p.id = r.encarregado_id
 join public.atividades a on a.id = i.atividade_id
 join public.atividade_tarifas t on t.atividade_id = a.id;
+
+grant select on public.vw_producao_financeira to authenticated, service_role;
 
 -- =============================================================================
 -- REALTIME (Habilita atualização instantânea na fila de conferência do ADM)

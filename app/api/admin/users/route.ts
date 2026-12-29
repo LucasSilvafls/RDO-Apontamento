@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeUserRole } from '@/lib/calculations';
 import { getSupabaseAdminClient } from '@/lib/supabase-admin';
 import type { Profile, UserRole } from '@/lib/types';
 
@@ -45,13 +46,21 @@ async function authenticateAdmin(request: Request) {
   return { adminClient, callerProfile };
 }
 
+function normalizeMatricula(raw: unknown): string | null {
+  const cleaned = String(raw ?? '').trim();
+  if (!cleaned || /^[-–—]+$/.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
 function mapProfile(row: Record<string, unknown>): Profile {
   return {
     id: String(row.id),
     nome: String(row.nome ?? ''),
     matricula: String(row.matricula ?? ''),
     email: String(row.email ?? ''),
-    role: row.role === 'admin' ? 'admin' : 'encarregado',
+    role: normalizeUserRole(row.role),
     frente_padrao_id: row.frente_padrao_id ? String(row.frente_padrao_id) : null,
     ativo: row.ativo !== false,
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -75,9 +84,9 @@ export async function POST(request: Request) {
     };
 
     const nome = String(body.nome ?? '').trim();
-    const matricula = String(body.matricula ?? '').trim();
+    const matricula = normalizeMatricula(body.matricula);
     const email = String(body.email ?? '').trim().toLowerCase();
-    const role: UserRole = body.role === 'admin' ? 'admin' : 'encarregado';
+    const role: UserRole = normalizeUserRole(body.role);
     const frentePadraoId = body.frente_padrao_id ? String(body.frente_padrao_id) : null;
     const ativo = body.ativo !== false;
     const password = String(body.password ?? '').trim();
@@ -90,6 +99,22 @@ export async function POST(request: Request) {
         { error: 'Informe uma senha inicial com pelo menos 6 caracteres.' },
         { status: 400 }
       );
+    }
+
+    if (matricula) {
+      const { data: existingMat } = await adminClient
+        .from('profiles')
+        .select('id, nome')
+        .ilike('matricula', matricula)
+        .maybeSingle();
+      if (existingMat) {
+        return NextResponse.json(
+          {
+            error: `A matrícula "${matricula}" já está em uso por ${existingMat.nome}. Informe outra matrícula ou deixe o campo em branco.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const { data: createdAuth, error: authErr } = await adminClient.auth.admin.createUser({
@@ -110,7 +135,7 @@ export async function POST(request: Request) {
       .insert({
         id: createdAuth.user.id,
         nome,
-        matricula: matricula || null,
+        matricula,
         email,
         role,
         frente_padrao_id: frentePadraoId,
@@ -175,9 +200,13 @@ export async function PATCH(request: Request) {
     }
 
     const nome = String(body.nome ?? prev.nome).trim();
-    const matricula = String(body.matricula ?? prev.matricula ?? '').trim();
+    const matricula =
+      body.matricula !== undefined
+        ? normalizeMatricula(body.matricula)
+        : normalizeMatricula(prev.matricula);
     const email = String(body.email ?? prev.email ?? '').trim().toLowerCase();
-    const role: UserRole = body.role === 'admin' ? 'admin' : 'encarregado';
+    const role: UserRole =
+      body.role !== undefined ? normalizeUserRole(body.role) : normalizeUserRole(prev.role);
     const frentePadraoId = body.frente_padrao_id ? String(body.frente_padrao_id) : null;
     const ativo = body.ativo !== false;
     const password = String(body.password ?? '').trim();
@@ -187,6 +216,23 @@ export async function PATCH(request: Request) {
         { error: 'A nova senha deve ter pelo menos 6 caracteres.' },
         { status: 400 }
       );
+    }
+
+    if (matricula) {
+      const { data: existingMat } = await adminClient
+        .from('profiles')
+        .select('id, nome')
+        .ilike('matricula', matricula)
+        .neq('id', id)
+        .maybeSingle();
+      if (existingMat) {
+        return NextResponse.json(
+          {
+            error: `A matrícula "${matricula}" já está em uso por ${existingMat.nome}. Informe outra matrícula ou deixe o campo em branco.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const authPatch: { email?: string; password?: string } = {};
@@ -204,7 +250,7 @@ export async function PATCH(request: Request) {
       .from('profiles')
       .update({
         nome,
-        matricula: matricula || null,
+        matricula,
         email,
         role,
         frente_padrao_id: frentePadraoId,

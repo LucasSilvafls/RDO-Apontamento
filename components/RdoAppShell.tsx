@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { isManagementRole } from '@/lib/calculations';
 import {
   getCurrentUserSession,
   getDemoProfiles,
@@ -63,7 +64,13 @@ export function RdoAppShell() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') {
-        const targetRole = params.get('role') === 'encarregado' ? 'encarregado' : 'admin';
+        const roleParam = params.get('role');
+        const targetRole =
+          roleParam === 'encarregado'
+            ? 'encarregado'
+            : roleParam === 'gestor'
+              ? 'gestor'
+              : 'admin';
         const profiles = getDemoProfiles();
         const match = profiles.find((p) => p.role === targetRole);
         if (match) {
@@ -110,11 +117,13 @@ export function RdoAppShell() {
               description:
                 profile.role === 'admin'
                   ? 'Acesso completo ao Painel ADM (Preço 1,50%).'
-                  : 'Operação em Campo pronta para apontamento do RDO.',
+                  : profile.role === 'gestor'
+                    ? 'Acesso ao Painel de Indicadores, Dashboard Analítico e Fila de Conferência.'
+                    : 'Operação em Campo pronta para apontamento do RDO.',
             });
           }}
         />
-      ) : user.role === 'admin' ? (
+      ) : isManagementRole(user.role) ? (
         <AdminWorkspace user={user} onLogout={() => void handleLogout()} onToast={pushToast} />
       ) : (
         <FieldWorkspace user={user} onLogout={() => void handleLogout()} onToast={pushToast} />

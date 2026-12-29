@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
+  Briefcase,
   Building2,
   Eye,
   EyeOff,
@@ -215,6 +216,7 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
               <div className="mt-3 divide-y divide-[#ebf0ed] rounded-xl border border-[#e2e8e4] bg-[#f8faf9] overflow-hidden">
                 {demoProfiles.map((profile) => {
                   const isAdmin = profile.role === 'admin';
+                  const isGestor = profile.role === 'gestor';
                   return (
                     <button
                       key={profile.id}
@@ -227,11 +229,15 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
                           className={`flex h-8 w-8 items-center justify-center rounded-lg shrink-0 ${
                             isAdmin
                               ? 'bg-[#04331d] text-[#a3c628]'
-                              : 'bg-[#08663a]/12 text-[#08663a]'
+                              : isGestor
+                                ? 'bg-[#0d7a45] text-white'
+                                : 'bg-[#08663a]/12 text-[#08663a]'
                           }`}
                         >
                           {isAdmin ? (
                             <Building2 className="h-4 w-4" />
+                          ) : isGestor ? (
+                            <Briefcase className="h-4 w-4" />
                           ) : (
                             <HardHat className="h-4 w-4" />
                           )}
@@ -241,7 +247,12 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
                             {profile.nome}
                           </p>
                           <p className="text-[11px] text-[#55695e] truncate">
-                            {isAdmin ? 'Escritório ADM' : 'Encarregado de Campo'} · Mat.{' '}
+                            {isAdmin
+                              ? 'Escritório ADM'
+                              : isGestor
+                                ? 'Gestor'
+                                : 'Encarregado de Campo'}{' '}
+                            · Mat.{' '}
                             <span className="font-mono tabular-nums">{profile.matricula}</span>
                           </p>
                         </div>

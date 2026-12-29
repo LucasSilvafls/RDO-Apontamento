@@ -17,6 +17,7 @@ import type {
   Profile,
   RdoItem,
   UnitMeasure,
+  UserRole,
 } from './types';
 
 export interface CalculationResult {
@@ -158,7 +159,24 @@ export function stripTariffsForField(activities: AdminActivity[]): FieldActivity
 }
 
 /**
- * Guarda RBAC: valida acesso administrativo exclusivo
+ * Normaliza papel de usuário vindo do banco ou payload HTTP
+ */
+export function normalizeUserRole(raw: unknown): UserRole {
+  if (raw === 'admin' || raw === 'gestor' || raw === 'encarregado') {
+    return raw;
+  }
+  return 'encarregado';
+}
+
+/**
+ * Perfis com acesso aos painéis de gestão (Indicadores, Analítico e Conferência)
+ */
+export function isManagementRole(role: UserRole | null | undefined): boolean {
+  return role === 'admin' || role === 'gestor';
+}
+
+/**
+ * Guarda RBAC: valida acesso administrativo exclusivo (Cadastros, Tarifas e Usuários)
  */
 export function assertAdminRole(user: Profile | null | undefined): void {
   if (!user || user.role !== 'admin' || !user.ativo) {
@@ -167,11 +185,20 @@ export function assertAdminRole(user: Profile | null | undefined): void {
 }
 
 /**
+ * Guarda RBAC: valida acesso aos painéis de gestão e conferência (ADM ou Gestor)
+ */
+export function assertManagementRole(user: Profile | null | undefined): void {
+  if (!user || !isManagementRole(user.role) || !user.ativo) {
+    throw new Error('Acesso negado: recurso exclusivo para perfil administrativo ou gestor.');
+  }
+}
+
+/**
  * Imutabilidade pós-envio: encarregado nunca edita RDO já enviado/travado
  */
 export function canEditRdo(user: Profile | null | undefined, rdo: Pick<FieldRdo, 'travado'>): boolean {
   if (!user || !user.ativo) return false;
-  if (user.role === 'admin') return true;
+  if (isManagementRole(user.role)) return true;
   return !rdo.travado;
 }
 

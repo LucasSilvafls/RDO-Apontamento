@@ -1,6 +1,8 @@
 import {
   assertAdminRole,
+  assertManagementRole,
   buildAdminRdoDetails,
+  normalizeUserRole,
   stripTariffsForField,
 } from './calculations';
 import {
@@ -60,7 +62,7 @@ function mapDbProfile(row: Record<string, unknown>): Profile {
     nome: String(row.nome ?? ''),
     matricula: String(row.matricula ?? ''),
     email: String(row.email ?? ''),
-    role: row.role === 'admin' ? 'admin' : 'encarregado',
+    role: normalizeUserRole(row.role),
     frente_padrao_id: row.frente_padrao_id ? String(row.frente_padrao_id) : null,
     ativo: row.ativo !== false,
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -441,10 +443,10 @@ export async function getFieldRdosForUser(user: Profile): Promise<FieldRdo[]> {
 }
 
 /**
- * Catálogo completo com tarifas Preço 1,50% — EXCLUSIVO ADM
+ * Catálogo completo com tarifas Preço 1,50% — ADM e Gestor
  */
 export async function getAdminActivities(user: Profile): Promise<AdminActivity[]> {
-  assertAdminRole(user);
+  assertManagementRole(user);
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
     const { data, error } = await supabase
@@ -458,10 +460,10 @@ export async function getAdminActivities(user: Profile): Promise<AdminActivity[]
 }
 
 /**
- * Perfis de usuário — EXCLUSIVO ADM
+ * Perfis de usuário — ADM e Gestor (leitura para filtros e identificação de encarregados)
  */
 export async function getAdminProfiles(user: Profile): Promise<Profile[]> {
-  assertAdminRole(user);
+  assertManagementRole(user);
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
     const { data, error } = await supabase
@@ -475,10 +477,10 @@ export async function getAdminProfiles(user: Profile): Promise<Profile[]> {
 }
 
 /**
- * Logs de auditoria — EXCLUSIVO ADM
+ * Logs de auditoria — ADM e Gestor
  */
 export async function getAdminAuditLogs(user: Profile): Promise<AuditLog[]> {
-  assertAdminRole(user);
+  assertManagementRole(user);
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
     const { data, error } = await supabase
@@ -503,10 +505,10 @@ export async function getAdminAuditLogs(user: Profile): Promise<AuditLog[]> {
 }
 
 /**
- * RDOs completos com cálculo financeiro oficial (Preço 1,50%) — EXCLUSIVO ADM
+ * RDOs completos com cálculo financeiro oficial (Preço 1,50%) — ADM e Gestor
  */
 export async function getAdminRdoDetails(user: Profile): Promise<AdminRdoDetail[]> {
-  assertAdminRole(user);
+  assertManagementRole(user);
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
     const [rdosRes, activities, auxiliaries, profiles] = await Promise.all([
@@ -829,7 +831,7 @@ export async function updateRdoStatusAsAdmin(
   rdoId: string,
   nextStatus: ConferenceStatus
 ): Promise<void> {
-  assertAdminRole(admin);
+  assertManagementRole(admin);
   const now = new Date().toISOString();
 
   const supabase = getSupabaseClient();
@@ -913,7 +915,7 @@ export async function updateRdoItemAsAdmin(
     >
   >
 ): Promise<void> {
-  assertAdminRole(admin);
+  assertManagementRole(admin);
 
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
@@ -982,7 +984,7 @@ export async function addRdoItemAsAdmin(
   rdoId: string,
   itemInput: Omit<RdoItem, 'id' | 'rdo_id' | 'editado_por_adm' | 'created_at'>
 ): Promise<void> {
-  assertAdminRole(admin);
+  assertManagementRole(admin);
 
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
@@ -1051,7 +1053,7 @@ export async function deleteRdoItemAsAdmin(
   rdoId: string,
   itemId: string
 ): Promise<void> {
-  assertAdminRole(admin);
+  assertManagementRole(admin);
 
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {

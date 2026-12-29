@@ -1,4 +1,4 @@
-export type UserRole = 'encarregado' | 'admin';
+export type UserRole = 'encarregado' | 'gestor' | 'admin';
 
 export type UnitMeasure = 'UN' | 'M²' | 'M³' | 'HT' | 'HD' | 'KM' | 'DIÁRIA';
 
