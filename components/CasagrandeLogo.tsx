@@ -1,7 +1,7 @@
 import Image from 'next/image';
 
 interface CasagrandeLogoProps {
-  variant?: 'sidebar-plate' | 'login' | 'compact';
+  variant?: 'sidebar-plate' | 'sidebar-header' | 'login' | 'compact';
   subtitle?: string;
 }
 
@@ -9,6 +9,22 @@ export function CasagrandeLogo({
   variant = 'login',
   subtitle = 'AMBIENTE DE RDO',
 }: CasagrandeLogoProps) {
+  if (variant === 'sidebar-header') {
+    return (
+      <div className="min-w-0 flex items-center">
+        <Image
+          src="/assets/casagrande-logo.png"
+          alt="Casagrande Transportes e Locações"
+          width={275}
+          height={66}
+          priority
+          referrerPolicy="no-referrer"
+          className="h-9 w-auto max-w-[172px] object-contain object-left"
+        />
+      </div>
+    );
+  }
+
   if (variant === 'sidebar-plate') {
     return (
       <div className="px-2 py-1.5">

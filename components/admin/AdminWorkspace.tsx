@@ -10,6 +10,8 @@ import {
   Gauge,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -75,6 +77,26 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   );
   const activeSection = !isAdmin && section === 'cadastros' ? 'dashboard' : section;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('rdo_admin_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('rdo_admin_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const [allRdos, setAllRdos] = useState<AdminRdoDetail[]>([]);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
@@ -230,41 +252,129 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
 
   return (
     <div className="min-h-screen flex bg-[#f4f6f5]">
-      {/* Sidebar Desktop — Identidade Casagrande Evergreen */}
-      <aside className="hidden lg:flex lg:w-[260px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#04331d] text-white no-print">
-        {/* Placa Institucional Casagrande */}
-        <div className="px-4 pt-5 pb-4">
-          <CasagrandeLogo variant="sidebar-plate" subtitle="AMBIENTE DE RDO" />
+      {/* Sidebar Desktop Retrátil — Identidade Casagrande Evergreen */}
+      <aside
+        aria-label="Menu lateral"
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:z-30 bg-[#042817] text-white border-r border-white/[0.08] transition-[width] duration-200 ease-out no-print ${
+          sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-[264px]'
+        }`}
+      >
+        {/* Cabeçalho da Sidebar: Logo + Botão Retrátil */}
+        <div
+          className={`h-[70px] flex items-center border-b border-white/[0.08] shrink-0 ${
+            sidebarCollapsed ? 'justify-center px-3' : 'justify-between gap-2 px-4'
+          }`}
+        >
+          {!sidebarCollapsed && <CasagrandeLogo variant="sidebar-header" />}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+            title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            className={`flex items-center justify-center rounded-xl transition-all duration-150 shrink-0 cursor-pointer ${
+              sidebarCollapsed
+                ? 'h-10 w-10 border-2 border-[#a3c628] bg-white/[0.06] text-[#d9ef8b] hover:bg-white/[0.12] shadow-[0_0_14px_rgba(163,198,40,0.22)]'
+                : 'h-9 w-9 border border-white/15 bg-white/[0.05] text-[#a7c4b5] hover:text-white hover:bg-white/[0.1] hover:border-white/25'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-[18px] w-[18px]" />
+            ) : (
+              <PanelLeftClose className="h-[18px] w-[18px]" />
+            )}
+          </button>
         </div>
 
         {/* Navegação Principal */}
-        <nav aria-label="Navegação administrativa" className="flex-1 px-3 py-3 space-y-1">
+        <nav
+          aria-label="Navegação administrativa"
+          className={`flex-1 py-4 space-y-1.5 ${
+            sidebarCollapsed ? 'px-2.5 overflow-visible' : 'px-3 overflow-y-auto'
+          }`}
+        >
+          {!sidebarCollapsed && (
+            <p className="px-3 pb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#7ca38f]">
+              Gestão de RDO
+            </p>
+          )}
           {navItems.map((item) => {
             const active = activeSection === item.id;
+            const hasCounter = typeof item.counter === 'number' && item.counter > 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`w-full min-h-[46px] flex items-center justify-between gap-2.5 rounded-xl px-3.5 text-[13.5px] transition-all whitespace-nowrap cursor-pointer ${
+                title={sidebarCollapsed ? item.label : undefined}
+                aria-label={sidebarCollapsed ? item.label : undefined}
+                className={`group relative w-full flex items-center rounded-xl transition-all duration-150 cursor-pointer ${
+                  sidebarCollapsed
+                    ? 'h-12 justify-center px-0'
+                    : 'min-h-[46px] justify-between gap-2.5 px-3.5 text-[13.5px] whitespace-nowrap'
+                } ${
                   active
-                    ? 'bg-[#a3c628] text-[#042a17] font-bold shadow-[0_2px_8px_rgba(0,0,0,0.2)]'
-                    : 'text-[#c9dcd2] font-medium hover:bg-white/8 hover:text-white'
+                    ? 'bg-white/[0.10] text-white font-semibold shadow-[0_0_20px_rgba(163,198,40,0.14)]'
+                    : 'text-[#b7d0c3] font-medium hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className={active ? 'text-[#042a17]' : 'text-[#8db39f]'}>{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {typeof item.counter === 'number' && item.counter > 0 && (
+                {/* Barra lateral luminosa do item ativo */}
+                {active && (
                   <span
-                    className={`font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md ${
+                    aria-hidden="true"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[3.5px] rounded-r-full bg-[#a3c628] shadow-[0_0_10px_rgba(163,198,40,0.75)]"
+                  />
+                )}
+
+                <span
+                  className={`flex items-center min-w-0 ${
+                    sidebarCollapsed ? 'justify-center' : 'gap-3'
+                  }`}
+                >
+                  <span
+                    className={`shrink-0 transition-colors ${
                       active
-                        ? 'bg-[#04331d] text-[#d9ef8b]'
-                        : 'bg-[#f2d027] text-[#042a17]'
+                        ? 'text-[#a3c628]'
+                        : 'text-[#84a996] group-hover:text-[#cde3d7]'
+                    }`}
+                  >
+                    {item.icon}
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                </span>
+
+                {/* Badge expandido */}
+                {!sidebarCollapsed && hasCounter && (
+                  <span
+                    className={`font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md border ${
+                      active
+                        ? 'bg-[#042817]/80 border-[#a3c628]/40 text-[#d9ef8b]'
+                        : 'bg-[#f2d027]/15 border-[#f2d027]/35 text-[#f7dc5e]'
                     }`}
                   >
                     {item.counter}
+                  </span>
+                )}
+
+                {/* Mini badge no modo recolhido */}
+                {sidebarCollapsed && hasCounter && (
+                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[#f2d027] text-[#042a17] font-mono text-[10px] font-bold tabular-nums leading-none shadow-xs">
+                    {item.counter! > 99 ? '99+' : item.counter}
+                  </span>
+                )}
+
+                {/* Tooltip flutuante no modo recolhido */}
+                {sidebarCollapsed && (
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 z-50 opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100 transition-all duration-150 inline-flex items-center gap-2 rounded-lg bg-[#031d11] border border-white/15 px-3 py-1.5 text-xs font-medium text-white shadow-lg whitespace-nowrap"
+                  >
+                    <span>{item.label}</span>
+                    {hasCounter && (
+                      <span className="font-mono text-[10.5px] font-bold text-[#f7dc5e] tabular-nums">
+                        {item.counter}
+                      </span>
+                    )}
                   </span>
                 )}
               </button>
@@ -273,49 +383,84 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
         </nav>
 
         {/* Perfil do Usuário no Rodapé da Sidebar */}
-        <div className="px-4 py-4 border-t border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0d7a45] text-white font-display text-xs font-bold shrink-0">
-              {getInitials(user.nome)}
+        <div
+          className={`border-t border-white/[0.08] shrink-0 ${
+            sidebarCollapsed ? 'px-2.5 py-3.5 flex flex-col items-center gap-2.5' : 'px-3.5 py-3.5'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <>
+              <div
+                title={`${user.nome} · ${isAdmin ? 'ADMIN · SISTEMA ONLINE' : 'GESTOR · SISTEMA ONLINE'}`}
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] border border-white/12 text-[#a3c628] font-display text-xs font-bold select-none"
+              >
+                {getInitials(user.nome)}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#22c55e] ring-2 ring-[#042817]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sair do painel"
+                aria-label="Sair do painel"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8db39f] hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] border border-white/12 text-[#a3c628] font-display text-xs font-bold shrink-0">
+                {getInitials(user.nome)}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#22c55e] ring-2 ring-[#042817]"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-white truncate">{user.nome}</p>
+                <p className="font-mono text-[10px] font-semibold tracking-[0.06em] text-[#a3c628] truncate">
+                  {isAdmin ? 'ADMIN · SISTEMA ONLINE' : 'GESTOR · SISTEMA ONLINE'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sair do painel"
+                aria-label="Sair do painel"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94b5a4] hover:bg-white/[0.08] hover:text-white transition-colors shrink-0 cursor-pointer"
+              >
+                <LogOut className="h-[17px] w-[17px]" />
+              </button>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-white truncate">{user.nome}</p>
-              <p className="text-[11px] text-[#94b5a4] truncate">
-                {isAdmin ? 'Escritório ADM · Arauco' : 'Gestor · Arauco'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-3.5 w-full min-h-[38px] flex items-center justify-center gap-2 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-semibold text-[#e3eee8] transition-colors cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sair do painel</span>
-          </button>
+          )}
         </div>
       </aside>
 
       {/* Drawer Mobile para ADM */}
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-[272px] bg-[#04331d] text-white flex flex-col">
-            <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-2">
-              <div className="flex-1">
-                <CasagrandeLogo variant="sidebar-plate" subtitle="AMBIENTE DE RDO" />
-              </div>
+          <div className="w-[272px] bg-[#042817] text-white flex flex-col border-r border-white/[0.08]">
+            <div className="h-[70px] px-4 flex items-center justify-between gap-2 border-b border-white/[0.08]">
+              <CasagrandeLogo variant="sidebar-header" />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 shrink-0"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] text-white/80 hover:bg-white/10 shrink-0"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+            <nav className="flex-1 p-3 space-y-1.5">
+              <p className="px-3 pb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#7ca38f]">
+                Gestão de RDO
+              </p>
               {navItems.map((item) => {
                 const active = activeSection === item.id;
+                const hasCounter = typeof item.counter === 'number' && item.counter > 0;
                 return (
                   <button
                     key={item.id}
@@ -324,31 +469,54 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
                       setSection(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full min-h-[44px] flex items-center justify-between rounded-xl px-3.5 text-sm ${
+                    className={`relative w-full min-h-[46px] flex items-center justify-between rounded-xl px-3.5 text-sm transition-colors ${
                       active
-                        ? 'bg-[#a3c628] text-[#042a17] font-bold'
-                        : 'text-[#c9dcd2] font-medium hover:bg-white/8'
+                        ? 'bg-white/[0.10] text-white font-semibold shadow-[0_0_20px_rgba(163,198,40,0.14)]'
+                        : 'text-[#b7d0c3] font-medium hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
-                      {item.icon}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3.5px] rounded-r-full bg-[#a3c628]"
+                      />
+                    )}
+                    <span className="flex items-center gap-3">
+                      <span className={active ? 'text-[#a3c628]' : 'text-[#84a996]'}>
+                        {item.icon}
+                      </span>
                       <span>{item.label}</span>
                     </span>
-                    {typeof item.counter === 'number' && item.counter > 0 && (
-                      <span className="font-mono text-xs font-bold tabular-nums">{item.counter}</span>
+                    {hasCounter && (
+                      <span className="font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md bg-[#f2d027]/15 border border-[#f2d027]/35 text-[#f7dc5e]">
+                        {item.counter}
+                      </span>
                     )}
                   </button>
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-white/10">
-              <p className="text-xs font-semibold text-white truncate">{user.nome}</p>
+            <div className="px-3.5 py-3.5 border-t border-white/[0.08] flex items-center gap-3">
+              <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] border border-white/12 text-[#a3c628] font-display text-xs font-bold shrink-0">
+                {getInitials(user.nome)}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#22c55e] ring-2 ring-[#042817]"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-white truncate">{user.nome}</p>
+                <p className="font-mono text-[10px] font-semibold tracking-[0.06em] text-[#a3c628] truncate">
+                  {isAdmin ? 'ADMIN · SISTEMA ONLINE' : 'GESTOR · SISTEMA ONLINE'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onLogout}
-                className="mt-2.5 w-full min-h-[40px] rounded-lg bg-white/10 text-xs font-semibold text-white"
+                aria-label="Sair do painel"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94b5a4] hover:bg-white/[0.08] hover:text-white shrink-0"
               >
-                Sair do painel
+                <LogOut className="h-[17px] w-[17px]" />
               </button>
             </div>
           </div>
@@ -361,7 +529,11 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
       )}
 
       {/* Área Principal Desktop */}
-      <div className="flex-1 lg:pl-[260px] flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-out ${
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[264px]'
+        }`}
+      >
         {/* Top Bar Limpa e Única (sem cabeçalho duplicado abaixo) */}
         <header className="sticky top-0 z-20 min-h-[70px] bg-white border-b border-[#e2e8e4] px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
