@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Comparador de Designs — Casagrande RDO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Public Sans', system-ui, sans-serif;
+      background: #080b0a;
+      color: #eef3ef;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .bar {
+      min-height: 54px;
+      padding: 8px 18px;
+      background: #0e1411;
+      border-bottom: 1px solid #223028;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .bar-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tab {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid #26362d;
+      background: #141c18;
+      color: #a9bbb0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .tab:hover { color: #ffffff; border-color: #3a5245; }
+    .tab.active {
+      background: #15803d;
+      border-color: #22c55e;
+      color: #ffffff;
+    }
+    .right-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .back-link {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 7px;
+      border: 1px solid #2b3c33;
+      color: #d6e2db;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .back-link:hover { background: #1a241f; }
+    iframe {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #090d0b;
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <span class="bar-title">Prévias Interativas — Casagrande RDO</span>
+    <div class="tabs" role="tablist" aria-label="Selecionar proposta de design">
+      <button class="tab active" role="tab" aria-selected="true" data-src="/previews/design-1-obsidian-audit.html" type="button">
+        1. Obsidian Audit (Escuro)
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-src="/previews/design-2-carbon-precision.html" type="button">
+        2. Carbon &amp; Slate (Cockpit)
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-src="/previews/design-3-executive-dual.html" type="button">
+        3. Executive Dual-Mode (Claro + Escuro)
+      </button>
+    </div>
+    <div class="right-links">
+      <a class="back-link" href="/">Voltar ao App</a>
+    </div>
+  </header>
+
+  <iframe id="previewFrame" src="/previews/design-1-obsidian-audit.html" title="Prévia do Design Selecionado"></iframe>
+
+  <script>
+    const frame = document.getElementById('previewFrame');
+    const tabs = document.querySelectorAll('.tab');
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => {
+          t.classList.remove('active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        frame.src = tab.dataset.src;
+      });
+    });
+  </script>
+</body>
+</html>

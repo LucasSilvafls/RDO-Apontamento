@@ -1,0 +1,6 @@
+{
+  "name": "Casagrande RDO — Estradas Florestais",
+  "description": "Sistema de Apontamento Diário de Produção de Estradas Florestais (RDO) da Casagrande para o Contrato Arauco — Proposta 11.136 Rev 006.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

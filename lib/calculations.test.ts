@@ -1,0 +1,216 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  assertAdminRole,
+  buildAdminRdoDetails,
+  calculateArea,
+  calculateDirect,
+  calculateFinancialValue,
+  calculateHourmeter,
+  calculateUnitBatch,
+  calculateVolume,
+  canEditRdo,
+  computeAdminDashboardMetrics,
+  computeOperationalAnalytics,
+  filterAdminRdos,
+  formatFormulaSummary,
+  normalizeEquipmentLabel,
+  resolveDateRange,
+  resolveDmtActivity,
+  stripTariffsForField,
+} from './calculations';
+import {
+  SEED_ACTIVITIES,
+  SEED_AUXILIARIES,
+  SEED_PROFILES,
+  buildSeedRdos,
+} from './seed-data';
+import type { DashboardFilters } from './types';
+
+test('calculateVolume computes C × L × E and rejects non-positive values', () => {
+  const ok = calculateVolume(840, 4, 0.2);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value, 672);
+
+  assert.equal(calculateVolume(0, 4, 0.2).ok, false);
+  assert.equal(calculateVolume(840, -1, 0.2).ok, false);
+  assert.equal(calculateVolume(840, 4, 0).ok, false);
+});
+
+test('calculateArea computes C × L × fator with default fator=1', () => {
+  const simple = calculateArea(3200, 6);
+  assert.equal(simple.ok, true);
+  assert.equal(simple.value, 19200);
+
+  const factored = calculateArea(100, 5, 1.5);
+  assert.equal(factored.ok, true);
+  assert.equal(factored.value, 750);
+
+  assert.equal(calculateArea(0, 5, 1).ok, false);
+});
+
+test('calculateHourmeter strictly requires HF > HI', () => {
+  const ok = calculateHourmeter(5178.1, 5182.4);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value, 4.3);
+
+  const equalFail = calculateHourmeter(5180, 5180);
+  assert.equal(equalFail.ok, false);
+
+  const lowerFail = calculateHourmeter(5182.4, 5178.1);
+  assert.equal(lowerFail.ok, false);
+});
+
+test('calculateUnitBatch sums multiple lines and rejects invalid rows', () => {
+  const ok = calculateUnitBatch([
+    { quantidade: 4, talhao: 'T-10', trecho: 'KM 1' },
+    { quantidade: 3, talhao: 'T-11', trecho: 'KM 2' },
+    { quantidade: 5, talhao: 'T-12', trecho: 'KM 3' },
+  ]);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value, 12);
+
+  assert.equal(calculateUnitBatch([]).ok, false);
+  assert.equal(calculateUnitBatch([{ quantidade: 0, talhao: 'T-10', trecho: 'KM 1' }]).ok, false);
+});
+
+test('calculateDirect validates positive quantities', () => {
+  assert.equal(calculateDirect(85).value, 85);
+  assert.equal(calculateDirect(0).ok, false);
+  assert.equal(calculateDirect(-10).ok, false);
+});
+
+test('calculateFinancialValue uses Preço 1,50% rounded to 2 decimal places', () => {
+  // Preparo de Leito (20cm): 672 m³ × R$ 12,90 = R$ 8.668,80
+  assert.equal(calculateFinancialValue(672, 12.9), 8668.8);
+  // Motoniveladora: 4.3 HT × R$ 635,71 = R$ 2.733,55
+  assert.equal(calculateFinancialValue(4.3, 635.71), 2733.55);
+});
+
+test('stripTariffsForField completely removes preco_1_50 from field catalog', () => {
+  const stripped = stripTariffsForField(SEED_ACTIVITIES);
+  assert.equal(stripped.length, SEED_ACTIVITIES.length);
+  for (const act of stripped) {
+    assert.equal('preco_1_50' in act, false);
+  }
+});
+
+test('RBAC guards block encarregado from admin operations and locked RDO edits', () => {
+  const encarregado = SEED_PROFILES.find((p) => p.role === 'encarregado')!;
+  const admin = SEED_PROFILES.find((p) => p.role === 'admin')!;
+
+  assert.throws(() => assertAdminRole(encarregado));
+  assert.doesNotThrow(() => assertAdminRole(admin));
+
+  assert.equal(canEditRdo(encarregado, { travado: true }), false);
+  assert.equal(canEditRdo(admin, { travado: true }), true);
+});
+
+test('resolveDmtActivity switches SAP tariff automatically by DMT band', () => {
+  const band1 = resolveDmtActivity(SEED_ACTIVITIES, 'transporte_solos', '0 a 2,5 km');
+  const band2 = resolveDmtActivity(SEED_ACTIVITIES, 'transporte_solos', '2,5 a 5 km');
+  assert.equal(band1?.codigo_sap, '4000623');
+  assert.equal(band2?.codigo_sap, '4000624');
+});
+
+test('formatFormulaSummary produces human-readable engineering formulas', () => {
+  const volText = formatFormulaSummary(
+    {
+      comprimento: 840,
+      largura: 4,
+      espessura_fator: 0.2,
+      horimetro_inicial: null,
+      horimetro_final: null,
+      quantidade_calculada: 672,
+    },
+    'volume',
+    'M³'
+  );
+  assert.equal(volText, '840 × 4 × 0,2 = 672 M³');
+
+  const hmText = formatFormulaSummary(
+    {
+      comprimento: null,
+      largura: null,
+      espessura_fator: null,
+      horimetro_inicial: 5178.1,
+      horimetro_final: 5182.4,
+      quantidade_calculada: 4.3,
+    },
+    'hourmeter',
+    'HT'
+  );
+  assert.equal(hmText, 'HI 5.178,1 / HF 5.182,4 = 4,3 HT');
+});
+
+test('Admin dashboard filters and KPI metrics aggregate accurately across foremen', () => {
+  const rdos = buildSeedRdos();
+  const details = buildAdminRdoDetails(rdos, SEED_ACTIVITIES, SEED_AUXILIARIES, SEED_PROFILES);
+
+  const range15 = resolveDateRange('15_dias', '', '', new Date());
+  assert.ok(range15.start <= range15.end);
+
+  const filters: DashboardFilters = {
+    preset: '20_dias',
+    customStart: '',
+    customEnd: '',
+    encarregadoId: 'all',
+    frenteId: 'all',
+    fazendaId: 'all',
+    status: 'all',
+  };
+  const filtered = filterAdminRdos(details, filters, new Date());
+  const metrics = computeAdminDashboardMetrics(filtered);
+
+  assert.equal(metrics.totalRdos, rdos.length);
+  assert.ok(metrics.producaoTotal > 50000);
+  assert.equal(metrics.comparacaoEncarregados.length, 2);
+  assert.ok(metrics.totaisPorUnidade['M³'] > 0);
+  assert.ok(metrics.totaisPorUnidade['M²'] > 0);
+  assert.ok(metrics.totaisPorUnidade['HT'] > 0);
+  assert.ok(metrics.topAtividades.length > 0);
+});
+
+test('computeOperationalAnalytics aggregates volume by service front and equipment hourmeters accurately', () => {
+  const rdos = buildSeedRdos();
+  const details = buildAdminRdoDetails(rdos, SEED_ACTIVITIES, SEED_AUXILIARIES, SEED_PROFILES);
+
+  const analytics = computeOperationalAnalytics(details);
+
+  assert.equal(analytics.totalRdos, details.length);
+  assert.equal(analytics.volumePorFrente.length, 2);
+  assert.ok(analytics.totalVolumeM3 > 0);
+  assert.ok(analytics.totalAreaM2 > 0);
+  assert.ok(analytics.totalHorasHT > 0);
+  assert.ok(analytics.frenteLider !== null);
+  assert.ok(analytics.equipamentoLider !== null);
+
+  const sumFrontVolume = analytics.volumePorFrente.reduce((acc, f) => acc + f.volumeM3, 0);
+  assert.ok(Math.abs(sumFrontVolume - analytics.totalVolumeM3) < 0.01);
+
+  assert.ok(analytics.evolucaoVolumePorFrente.length > 0);
+  const sumDailyM3 = analytics.evolucaoVolumePorFrente.reduce((acc, d) => acc + d.totalM3, 0);
+  assert.ok(Math.abs(sumDailyM3 - analytics.totalVolumeM3) < 0.01);
+
+  assert.ok(analytics.horimetroPorEquipamento.length >= 3);
+  const mn13 = analytics.horimetroPorEquipamento.find((e) => e.equipamento === 'MN-13');
+  assert.ok(mn13 !== undefined);
+  assert.ok(mn13.horasTrabalhadas > 0);
+  assert.ok(mn13.horimetroInicialMin !== null && mn13.horimetroFinalMax !== null);
+  assert.ok(mn13.horimetroFinalMax > mn13.horimetroInicialMin);
+
+  const sumFleetDaily = analytics.evolucaoHorasFrota.reduce((acc, d) => acc + d.horasTotais, 0);
+  assert.ok(Math.abs(sumFleetDaily - analytics.totalHorasHT) < 0.05);
+
+  assert.equal(normalizeEquipmentLabel('  MN-13  '), 'MN-13');
+  assert.equal(normalizeEquipmentLabel('   '), 'Sem Equipamento');
+
+  const empty = computeOperationalAnalytics([]);
+  assert.equal(empty.totalRdos, 0);
+  assert.equal(empty.totalVolumeM3, 0);
+  assert.equal(empty.totalHorasHT, 0);
+  assert.equal(empty.frenteLider, null);
+  assert.equal(empty.equipamentoLider, null);
+  assert.deepEqual(empty.volumePorFrente, []);
+  assert.deepEqual(empty.horimetroPorEquipamento, []);
+});

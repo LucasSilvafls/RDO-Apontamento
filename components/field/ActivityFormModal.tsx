@@ -1,0 +1,818 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Lock,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  calculateArea,
+  calculateDirect,
+  calculateHourmeter,
+  calculateUnitBatch,
+  calculateVolume,
+  formatNumberBR,
+  resolveDmtActivity,
+} from '@/lib/calculations';
+import type { AuxiliaryRecord, DraftCartItem, FieldActivity } from '@/lib/types';
+
+interface ActivityFormModalProps {
+  activities: FieldActivity[]; // Estritamente FieldActivity (sem preco_1_50)
+  equipamentos: AuxiliaryRecord[];
+  onClose: () => void;
+  onAddItems: (items: DraftCartItem[]) => void;
+}
+
+interface BatchLine {
+  id: string;
+  quantidade: string;
+  talhao: string;
+  trecho: string;
+}
+
+const CALC_LABEL: Record<string, string> = {
+  volume: 'Volume (C × L × E)',
+  area: 'Área (C × L × Fator)',
+  hourmeter: 'Horímetro (HF − HI)',
+  unit_batch: 'Unidades em Lote',
+  direct: 'Quantidade Direta',
+};
+
+function makeLocalId(): string {
+  return `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function ActivityFormModal({
+  activities,
+  equipamentos,
+  onClose,
+  onAddItems,
+}: ActivityFormModalProps) {
+  const [search, setSearch] = useState('');
+  const [selectedActivity, setSelectedActivity] = useState<FieldActivity | null>(null);
+
+  // Campos dinâmicos
+  const [comprimento, setComprimento] = useState('');
+  const [largura, setLargura] = useState('');
+  const [espessura, setEspessura] = useState('');
+  const [fator, setFator] = useState('1');
+  const [horimetroInicial, setHorimetroInicial] = useState('');
+  const [horimetroFinal, setHorimetroFinal] = useState('');
+  const [quantidadeDireta, setQuantidadeDireta] = useState('');
+  const [dmtFaixa, setDmtFaixa] = useState('');
+  const [equipamentoTexto, setEquipamentoTexto] = useState('');
+  const [talhao, setTalhao] = useState('');
+  const [trecho, setTrecho] = useState('');
+  const [observacao, setObservacao] = useState('');
+  const [batchLines, setBatchLines] = useState<BatchLine[]>([
+    { id: 'row-1', quantidade: '1', talhao: '', trecho: '' },
+  ]);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const filteredActivities = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return activities;
+    return activities.filter(
+      (a) =>
+        a.nome_amigavel.toLowerCase().includes(q) ||
+        a.unidade.toLowerCase().includes(q) ||
+        a.codigo_sap.includes(q)
+    );
+  }, [activities, search]);
+
+  const dmtOptions = useMemo(() => {
+    if (!selectedActivity?.grupo_dmt) return [];
+    return activities
+      .filter((a) => a.grupo_dmt === selectedActivity.grupo_dmt && a.dmt_faixa)
+      .map((a) => a.dmt_faixa as string);
+  }, [activities, selectedActivity]);
+
+  // Atividade efetiva (considera troca automática de código SAP pela faixa DMT)
+  const effectiveActivity = useMemo(() => {
+    if (!selectedActivity) return null;
+    if (selectedActivity.grupo_dmt && dmtFaixa) {
+      return resolveDmtActivity(activities, selectedActivity.grupo_dmt, dmtFaixa) || selectedActivity;
+    }
+    return selectedActivity;
+  }, [activities, selectedActivity, dmtFaixa]);
+
+  function handleSelectActivity(act: FieldActivity) {
+    setSelectedActivity(act);
+    setFormError(null);
+    setComprimento('');
+    setLargura('');
+    // Pré-sugere espessura quando presente no nome (ex: 10cm, 15cm, 20cm, 25cm)
+    const cmMatch = act.nome_amigavel.match(/(\d+)\s*cm/i);
+    setEspessura(cmMatch ? String(Number(cmMatch[1]) / 100) : '');
+    setFator('1');
+    setHorimetroInicial('');
+    setHorimetroFinal('');
+    setQuantidadeDireta('');
+    setDmtFaixa(act.dmt_faixa || '');
+    setEquipamentoTexto('');
+    setTalhao('');
+    setTrecho('');
+    setObservacao('');
+    setBatchLines([{ id: 'row-1', quantidade: '1', talhao: '', trecho: '' }]);
+  }
+
+  // Cálculo em tempo real (campo total sempre bloqueado / readOnly)
+  const liveCalc = useMemo(() => {
+    if (!effectiveActivity) return { ok: false, value: 0, error: undefined };
+    const type = effectiveActivity.tipo_calculo;
+
+    if (type === 'volume') {
+      return calculateVolume(Number(comprimento), Number(largura), Number(espessura));
+    }
+    if (type === 'area') {
+      return calculateArea(Number(comprimento), Number(largura), Number(fator || 1));
+    }
+    if (type === 'hourmeter') {
+      return calculateHourmeter(Number(horimetroInicial), Number(horimetroFinal));
+    }
+    if (type === 'unit_batch') {
+      return calculateUnitBatch(
+        batchLines.map((l) => ({
+          quantidade: Number(l.quantidade),
+          talhao: l.talhao,
+          trecho: l.trecho,
+        }))
+      );
+    }
+    return calculateDirect(Number(quantidadeDireta));
+  }, [
+    effectiveActivity,
+    comprimento,
+    largura,
+    espessura,
+    fator,
+    horimetroInicial,
+    horimetroFinal,
+    quantidadeDireta,
+    batchLines,
+  ]);
+
+  function toggleEquipmentTag(code: string) {
+    const parts = equipamentoTexto
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.includes(code)) {
+      setEquipamentoTexto(parts.filter((p) => p !== code).join(' / '));
+    } else {
+      setEquipamentoTexto([...parts, code].join(' / '));
+    }
+  }
+
+  function addBatchLine() {
+    setBatchLines((prev) => [
+      ...prev,
+      { id: `row-${Date.now()}-${prev.length}`, quantidade: '1', talhao: '', trecho: '' },
+    ]);
+  }
+
+  function updateBatchLine(id: string, field: keyof BatchLine, value: string) {
+    setBatchLines((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
+    );
+  }
+
+  function removeBatchLine(id: string) {
+    if (batchLines.length <= 1) return;
+    setBatchLines((prev) => prev.filter((row) => row.id !== id));
+  }
+
+  function handleConfirmAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!effectiveActivity) return;
+    setFormError(null);
+
+    if (!liveCalc.ok) {
+      setFormError(liveCalc.error || 'Verifique os campos numéricos antes de continuar.');
+      return;
+    }
+
+    if (effectiveActivity.tipo_calculo === 'hourmeter' && !equipamentoTexto.trim()) {
+      setFormError('Informe ou selecione o equipamento para lançamento de horímetro.');
+      return;
+    }
+
+    if (effectiveActivity.tipo_calculo === 'unit_batch') {
+      const items: DraftCartItem[] = batchLines.map((line) => ({
+        local_id: makeLocalId(),
+        atividade_id: effectiveActivity.id,
+        equipamentos: equipamentoTexto.trim(),
+        talhao: line.talhao.trim(),
+        trecho: line.trecho.trim(),
+        dmt: null,
+        comprimento: null,
+        largura: null,
+        espessura_fator: null,
+        horimetro_inicial: null,
+        horimetro_final: null,
+        quantidade_calculada: Number(line.quantidade),
+        observacao: observacao.trim(),
+      }));
+      onAddItems(items);
+      return;
+    }
+
+    const item: DraftCartItem = {
+      local_id: makeLocalId(),
+      atividade_id: effectiveActivity.id,
+      equipamentos: equipamentoTexto.trim(),
+      talhao: talhao.trim(),
+      trecho: trecho.trim(),
+      dmt: effectiveActivity.grupo_dmt ? dmtFaixa || effectiveActivity.dmt_faixa || null : null,
+      comprimento:
+        effectiveActivity.tipo_calculo === 'volume' || effectiveActivity.tipo_calculo === 'area'
+          ? Number(comprimento)
+          : null,
+      largura:
+        effectiveActivity.tipo_calculo === 'volume' || effectiveActivity.tipo_calculo === 'area'
+          ? Number(largura)
+          : null,
+      espessura_fator:
+        effectiveActivity.tipo_calculo === 'volume'
+          ? Number(espessura)
+          : effectiveActivity.tipo_calculo === 'area'
+            ? Number(fator || 1)
+            : null,
+      horimetro_inicial:
+        effectiveActivity.tipo_calculo === 'hourmeter' ? Number(horimetroInicial) : null,
+      horimetro_final:
+        effectiveActivity.tipo_calculo === 'hourmeter' ? Number(horimetroFinal) : null,
+      quantidade_calculada: liveCalc.value,
+      observacao: observacao.trim(),
+    };
+
+    onAddItems([item]);
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Lançar atividade no RDO"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 16 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full sm:max-w-xl max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl border border-[#dfe5de] flex flex-col overflow-hidden shadow-2xl"
+      >
+        {/* Cabeçalho do Modal */}
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#e5eae4] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {selectedActivity && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedActivity(null);
+                  setFormError(null);
+                }}
+                aria-label="Voltar para lista de atividades"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#131a16] hover:bg-[#eef1ec] shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold text-[#131a16] truncate">
+                {selectedActivity ? effectiveActivity?.nome_amigavel : 'Selecionar Atividade'}
+              </h2>
+              <p className="text-xs text-[#526058]">
+                {selectedActivity && effectiveActivity
+                  ? `${CALC_LABEL[effectiveActivity.tipo_calculo]} · Medida em ${effectiveActivity.unidade}`
+                  : 'Escolha o serviço executado hoje na frente'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar janela de atividade"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#526058] hover:bg-[#eef1ec] hover:text-[#131a16] shrink-0 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Passo 1: Lista Pesquisável de Atividades */}
+        {!selectedActivity && (
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="p-4 border-b border-[#eef1ec] shrink-0">
+              <div className="relative">
+                <Search className="h-5 w-5 text-[#526058] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar por nome do serviço (ex.: Leito, Saída d'Água, Motoniveladora)..."
+                  aria-label="Buscar atividade"
+                  className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] bg-[#f7f8f6] pl-11 pr-4 text-sm text-[#131a16] placeholder:text-[#6f7d75] focus:bg-white focus:border-[#1b5e3f] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#eef1ec]">
+              {filteredActivities.length === 0 ? (
+                <div className="p-8 text-center text-sm text-[#526058]">
+                  Nenhuma atividade encontrada para &ldquo;{search}&rdquo;.
+                </div>
+              ) : (
+                filteredActivities.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => handleSelectActivity(act)}
+                    className="w-full min-h-[60px] flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-[#f2f6f3] active:bg-[#e6efe9] transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-[#131a16] leading-snug">
+                        {act.nome_amigavel}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#526058]">
+                        {CALC_LABEL[act.tipo_calculo]}
+                      </p>
+                    </div>
+                    <span className="font-mono text-sm font-semibold text-[#1b5e3f] tabular-nums shrink-0">
+                      {act.unidade}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Passo 2: Formulário Adaptativo por tipo_calculo */}
+        {selectedActivity && effectiveActivity && (
+          <form onSubmit={handleConfirmAdd} className="flex flex-col flex-1 min-h-0">
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Faixa DMT automática (quando aplicável para transporte de solos) */}
+              {effectiveActivity.grupo_dmt && dmtOptions.length > 0 && (
+                <div>
+                  <label className="block text-sm font-semibold text-[#131a16] mb-2">
+                    Faixa de DMT (Distância Média de Transporte)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {dmtOptions.map((faixa) => {
+                      const active = dmtFaixa === faixa;
+                      return (
+                        <button
+                          key={faixa}
+                          type="button"
+                          onClick={() => setDmtFaixa(faixa)}
+                          className={`min-h-[48px] rounded-xl border px-3 text-sm font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#1b5e3f] bg-[#1b5e3f] text-white'
+                              : 'border-[#cfd7cf] bg-white text-[#131a16] hover:bg-[#f7f8f6]'
+                          }`}
+                        >
+                          {faixa}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Campos específicos: VOLUME (M³) */}
+              {effectiveActivity.tipo_calculo === 'volume' && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label
+                      htmlFor="inp-comp"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Comprimento (m)
+                    </label>
+                    <input
+                      id="inp-comp"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={comprimento}
+                      onChange={(e) => setComprimento(e.target.value)}
+                      placeholder="Ex: 840"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-larg"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Largura (m)
+                    </label>
+                    <input
+                      id="inp-larg"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={largura}
+                      onChange={(e) => setLargura(e.target.value)}
+                      placeholder="Ex: 4"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-esp"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Espessura (m)
+                    </label>
+                    <input
+                      id="inp-esp"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={espessura}
+                      onChange={(e) => setEspessura(e.target.value)}
+                      placeholder="Ex: 0.20"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Campos específicos: ÁREA (M²) */}
+              {effectiveActivity.tipo_calculo === 'area' && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label
+                      htmlFor="inp-area-comp"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Compr. / Qtd
+                    </label>
+                    <input
+                      id="inp-area-comp"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={comprimento}
+                      onChange={(e) => setComprimento(e.target.value)}
+                      placeholder="Ex: 1200"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-area-larg"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Largura (m)
+                    </label>
+                    <input
+                      id="inp-area-larg"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={largura}
+                      onChange={(e) => setLargura(e.target.value)}
+                      placeholder="Ex: 6"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-area-fator"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Fator / Altura
+                    </label>
+                    <input
+                      id="inp-area-fator"
+                      type="number"
+                      step="any"
+                      min="0"
+                      inputMode="decimal"
+                      value={fator}
+                      onChange={(e) => setFator(e.target.value)}
+                      placeholder="1"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Campos específicos: HORÍMETRO (HT / HD) */}
+              {effectiveActivity.tipo_calculo === 'hourmeter' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="inp-hi"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Horímetro Inicial (HI)
+                    </label>
+                    <input
+                      id="inp-hi"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      inputMode="decimal"
+                      value={horimetroInicial}
+                      onChange={(e) => setHorimetroInicial(e.target.value)}
+                      placeholder="Ex: 5178.1"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3.5 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-hf"
+                      className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                    >
+                      Horímetro Final (HF)
+                    </label>
+                    <input
+                      id="inp-hf"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      inputMode="decimal"
+                      value={horimetroFinal}
+                      onChange={(e) => setHorimetroFinal(e.target.value)}
+                      placeholder="Ex: 5182.4"
+                      className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3.5 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Campos específicos: DIRETO (KM / DIÁRIA) */}
+              {effectiveActivity.tipo_calculo === 'direct' && (
+                <div>
+                  <label
+                    htmlFor="inp-direct-qty"
+                    className="block text-xs font-semibold text-[#131a16] mb-1.5"
+                  >
+                    Quantidade ({effectiveActivity.unidade})
+                  </label>
+                  <input
+                    id="inp-direct-qty"
+                    type="number"
+                    step="any"
+                    min="0"
+                    inputMode="decimal"
+                    value={quantidadeDireta}
+                    onChange={(e) => setQuantidadeDireta(e.target.value)}
+                    placeholder={`Informe o total em ${effectiveActivity.unidade}`}
+                    className="w-full min-h-[48px] rounded-xl border border-[#cfd7cf] px-3.5 font-mono text-base tabular-nums text-[#131a16] focus:border-[#1b5e3f] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {/* Campo Total Calculado AUTOMATICAMENTE (SEMPRE READ-ONLY / BLOQUEADO) */}
+              <div className="rounded-xl border border-[#b9d9c5] bg-[#edf5f0] px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#06522e]">
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <span>Total calculado (automático)</span>
+                </div>
+                <input
+                  type="text"
+                  readOnly
+                  aria-label="Total calculado automaticamente"
+                  value={
+                    liveCalc.ok
+                      ? `${formatNumberBR(liveCalc.value, 3)} ${effectiveActivity.unidade}`
+                      : `0 ${effectiveActivity.unidade}`
+                  }
+                  className="w-36 bg-transparent text-right font-mono text-lg font-bold tabular-nums text-[#04331d] focus:outline-none cursor-not-allowed"
+                />
+              </div>
+
+              {/* Equipamentos (seleção rápida + edição) */}
+              <div>
+                <label
+                  htmlFor="inp-equip"
+                  className="block text-xs font-semibold text-[#0f1f17] mb-1.5"
+                >
+                  Equipamentos {effectiveActivity.tipo_calculo === 'hourmeter' ? '(obrigatório)' : '(opcional)'}
+                </label>
+                <input
+                  id="inp-equip"
+                  type="text"
+                  value={equipamentoTexto}
+                  onChange={(e) => setEquipamentoTexto(e.target.value)}
+                  placeholder="Ex.: MN-13 ou PC-13 / RE-04"
+                  className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                />
+                {equipamentos.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {equipamentos
+                      .filter((eq) => eq.ativo)
+                      .map((eq) => {
+                        const code = eq.codigo || eq.nome;
+                        const active = equipamentoTexto.includes(code);
+                        return (
+                          <button
+                            key={eq.id}
+                            type="button"
+                            onClick={() => toggleEquipmentTag(code)}
+                            className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-mono font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[#08663a] bg-[#08663a] text-white'
+                                : 'border-[#d6e0da] bg-[#f4f7f5] text-[#2c3f34] hover:border-[#08663a]'
+                            }`}
+                          >
+                            {code}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Múltiplas linhas rápidas para UNIT_BATCH (UN) */}
+              {effectiveActivity.tipo_calculo === 'unit_batch' ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[#0f1f17]">
+                      Trechos / Quantidades do lote
+                    </label>
+                    <button
+                      type="button"
+                      onClick={addBatchLine}
+                      className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg bg-[#edf5f0] px-3 text-xs font-semibold text-[#06522e] hover:bg-[#dcebe1] transition-colors cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Adicionar linha</span>
+                    </button>
+                  </div>
+
+                  {batchLines.map((row, idx) => (
+                    <div
+                      key={row.id}
+                      className="grid grid-cols-12 gap-2 items-end rounded-xl border border-[#e2e8e4] bg-[#f7faf8] p-2.5"
+                    >
+                      <div className="col-span-3">
+                        <label
+                          htmlFor={`batch-qty-${idx}`}
+                          className="block text-[11px] font-medium text-[#55695e] mb-1"
+                        >
+                          Qtd
+                        </label>
+                        <input
+                          id={`batch-qty-${idx}`}
+                          type="number"
+                          min="1"
+                          step="1"
+                          inputMode="numeric"
+                          value={row.quantidade}
+                          onChange={(e) => updateBatchLine(row.id, 'quantidade', e.target.value)}
+                          className="w-full min-h-[44px] rounded-lg border border-[#d6e0da] bg-white px-2.5 font-mono text-sm tabular-nums text-[#0f1f17]"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <label
+                          htmlFor={`batch-talhao-${idx}`}
+                          className="block text-[11px] font-medium text-[#55695e] mb-1"
+                        >
+                          Talhão
+                        </label>
+                        <input
+                          id={`batch-talhao-${idx}`}
+                          type="text"
+                          value={row.talhao}
+                          onChange={(e) => updateBatchLine(row.id, 'talhao', e.target.value)}
+                          placeholder="T-115"
+                          className="w-full min-h-[44px] rounded-lg border border-[#d6e0da] bg-white px-2.5 text-sm text-[#0f1f17]"
+                        />
+                      </div>
+                      <div className={batchLines.length > 1 ? 'col-span-4' : 'col-span-5'}>
+                        <label
+                          htmlFor={`batch-trecho-${idx}`}
+                          className="block text-[11px] font-medium text-[#55695e] mb-1"
+                        >
+                          Trecho
+                        </label>
+                        <input
+                          id={`batch-trecho-${idx}`}
+                          type="text"
+                          value={row.trecho}
+                          onChange={(e) => updateBatchLine(row.id, 'trecho', e.target.value)}
+                          placeholder="KM 02"
+                          className="w-full min-h-[44px] rounded-lg border border-[#d6e0da] bg-white px-2.5 text-sm text-[#0f1f17]"
+                        />
+                      </div>
+                      {batchLines.length > 1 && (
+                        <div className="col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => removeBatchLine(row.id)}
+                            aria-label={`Remover linha ${idx + 1}`}
+                            className="flex h-[44px] w-full items-center justify-center rounded-lg text-[#b91c1c] hover:bg-[#fef2f2] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="inp-talhao"
+                      className="block text-xs font-semibold text-[#0f1f17] mb-1.5"
+                    >
+                      Talhão
+                    </label>
+                    <input
+                      id="inp-talhao"
+                      type="text"
+                      value={talhao}
+                      onChange={(e) => setTalhao(e.target.value)}
+                      placeholder="Ex.: T-114"
+                      className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inp-trecho"
+                      className="block text-xs font-semibold text-[#0f1f17] mb-1.5"
+                    >
+                      Trecho
+                    </label>
+                    <input
+                      id="inp-trecho"
+                      type="text"
+                      value={trecho}
+                      onChange={(e) => setTrecho(e.target.value)}
+                      placeholder="Ex.: Acesso Principal KM 02"
+                      className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Observação / Frente do serviço */}
+              <div>
+                <label
+                  htmlFor="inp-obs"
+                  className="block text-xs font-semibold text-[#0f1f17] mb-1.5"
+                >
+                  {effectiveActivity.tipo_calculo === 'hourmeter'
+                    ? 'Descrição / Frente do serviço'
+                    : 'Observação (opcional)'}
+                </label>
+                <input
+                  id="inp-obs"
+                  type="text"
+                  value={observacao}
+                  onChange={(e) => setObservacao(e.target.value)}
+                  placeholder={
+                    effectiveActivity.tipo_calculo === 'hourmeter'
+                      ? 'Ex.: Drenagem acesso principal'
+                      : 'Detalhes adicionais do trecho executado'
+                  }
+                  className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                />
+              </div>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-xl border border-[#f5c2c2] bg-[#fef2f2] px-3.5 py-3 text-xs text-[#991b1b]"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Ação fixa no rodapé do modal */}
+            <div className="p-4 border-t border-[#e8eeea] bg-white shrink-0">
+              <button
+                type="submit"
+                className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-xl bg-[#08663a] px-5 text-sm font-semibold text-white hover:bg-[#06522e] active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <Check className="h-5 w-5" />
+                <span>Registrar no RDO</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </motion.div>
+    </div>
+  );
+}

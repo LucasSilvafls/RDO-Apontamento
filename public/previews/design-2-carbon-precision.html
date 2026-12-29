@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Opção 2 — Carbon & Slate Precision | Casagrande RDO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c110f;
+      --sidebar: #090d0b;
+      --surface: #131a17;
+      --surface-2: #19221e;
+      --border: #23302a;
+      --border-strong: #31423a;
+      --text: #eef3f0;
+      --muted: #90a398;
+      --subtle: #66786e;
+      --emerald: #16a34a;
+      --emerald-bright: #22c55e;
+      --steel: #38bdf8;
+      --amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Public Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-display { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    .font-mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    .layout { display: flex; min-height: 100vh; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 236px;
+      flex-shrink: 0;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 2px 6px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--emerald);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .brand-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+    }
+
+    .front-select {
+      margin-top: 14px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .front-select strong { display: block; color: var(--text); font-size: 13px; }
+    .front-select span { color: var(--muted); font-size: 11px; }
+
+    .nav { margin-top: 18px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.14s ease;
+    }
+    .nav-item:hover { background: var(--surface); color: var(--text); }
+    .nav-item.active {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      font-size: 11px;
+      color: var(--subtle);
+    }
+
+    /* Main */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+    .topbar {
+      min-height: 60px;
+      padding: 10px 24px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .top-left h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .top-left p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .select {
+      height: 35px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-export {
+      height: 35px;
+      padding: 0 14px;
+      border-radius: 7px;
+      border: none;
+      background: var(--emerald);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-export:hover { filter: brightness(1.08); }
+
+    .content {
+      padding: 20px 24px 32px;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* 4-column Engineering KPI Matrix */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent, var(--emerald));
+    }
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .kpi-tag { font-size: 11px; font-weight: 600; color: var(--accent, var(--emerald)); }
+    .kpi-num { margin-top: 10px; font-size: 24px; font-weight: 700; color: var(--text); }
+    .kpi-foot { margin-top: 6px; font-size: 11px; color: var(--subtle); }
+
+    /* Middle Analytics 2-col */
+    .mid-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 1fr;
+      gap: 14px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .panel-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .panel-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); align-items: center; }
+    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .leg-sq { width: 8px; height: 8px; border-radius: 2px; }
+
+    /* Telemetry split (bars + table side-by-side) */
+    .telemetry-split {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 16px;
+      align-items: center;
+    }
+    .bar-stack { display: flex; flex-direction: column; gap: 12px; }
+    .bar-item { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; }
+    .bar-code { font-size: 12px; font-weight: 600; color: var(--text); }
+    .bar-track { height: 14px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 3px; }
+
+    .mini-table { width: 100%; border-collapse: collapse; }
+    .mini-table th {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--subtle);
+      text-align: right;
+      padding: 6px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .mini-table th:first-child, .mini-table td:first-child { text-align: left; }
+    .mini-table td {
+      font-size: 12px;
+      padding: 8px 6px;
+      text-align: right;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .mini-table tr:last-child td { border-bottom: none; }
+
+    /* Bottom Audit Queue */
+    .audit-table { width: 100%; border-collapse: collapse; }
+    .audit-table th {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--subtle);
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .audit-table td {
+      font-size: 12.5px;
+      padding: 11px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .audit-table tbody tr:last-child td { border-bottom: none; }
+    .audit-table tbody tr:hover { background: var(--surface-2); }
+    .num { text-align: right !important; }
+
+    .status-aprov { color: var(--emerald-bright); font-weight: 600; }
+    .status-conf { color: var(--steel); font-weight: 600; }
+    .status-pend { color: var(--amber); font-weight: 600; }
+
+    @media (max-width: 1100px) {
+      .sidebar { display: none; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .mid-grid, .telemetry-split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">CG</div>
+        <span class="brand-title">CASAGRANDE</span>
+      </div>
+
+      <div class="front-select">
+        <strong>Arauco · Frentes 01–03</strong>
+        <span class="font-mono">Proposta 11.136 Rev 006</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" type="button"><span>Indicadores</span></button>
+        <button class="nav-item" type="button"><span>Dashboard Analítico</span></button>
+        <button class="nav-item" type="button"><span>Fila de Conferência</span><span class="font-mono" style="color:var(--amber);font-size:11px">3</span></button>
+        <button class="nav-item" type="button"><span>Cadastros e Tarifas</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div>Escritório ADM · Carla Mendes</div>
+        <div class="font-mono" style="margin-top:3px;color:var(--emerald-bright)">Base oficial 1,50%</div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="top-left">
+          <h1>RDO — Estradas Florestais</h1>
+          <p>Cockpit de Engenharia · Contrato Arauco · 28/11/2026 até 18/12/2026</p>
+        </div>
+        <div class="filter-bar">
+          <select class="select" id="frenteFilter" aria-label="Filtrar por Frente">
+            <option value="all">Todas as Frentes</option>
+            <option value="f1">Frente 01 — Terraplenagem</option>
+            <option value="f2">Frente 02 — Drenagem</option>
+          </select>
+          <select class="select" aria-label="Filtrar por Encarregado">
+            <option>Todos Encarregados</option>
+            <option>Edinei Alves</option>
+            <option>Marcos Ferreira</option>
+          </select>
+          <select class="select" aria-label="Filtrar por Período">
+            <option>Últimos 20 dias</option>
+            <option>Últimos 15 dias</option>
+            <option>Mês Completo</option>
+          </select>
+          <button class="btn-export" type="button">Exportar Relatório</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- 4-column Engineering Coded KPIs -->
+        <section class="kpi-grid">
+          <div class="kpi-card" style="--accent:#22c55e">
+            <div class="kpi-top"><span>Produção Financeira</span><span class="kpi-tag font-mono">1,50%</span></div>
+            <div class="kpi-num font-mono" id="kProd">R$ 184.620,40</div>
+            <div class="kpi-foot">12 dias produtivos · R$ 15.385/dia</div>
+          </div>
+          <div class="kpi-card" style="--accent:#38bdf8">
+            <div class="kpi-top"><span>Volume Civil (M³)</span><span class="kpi-tag font-mono">M³ / M²</span></div>
+            <div class="kpi-num font-mono" style="color:var(--steel)" id="kVol">2.480,50 M³</div>
+            <div class="kpi-foot">Área: 4.120 M² · Drenagem: 28 UN</div>
+          </div>
+          <div class="kpi-card" style="--accent:#f59e0b">
+            <div class="kpi-top"><span>Horas Frota (HT)</span><span class="kpi-tag font-mono">HI → HF</span></div>
+            <div class="kpi-num font-mono" style="color:var(--amber)" id="kHt">86,50 HT</div>
+            <div class="kpi-foot">4 máquinas apontadas no período</div>
+          </div>
+          <div class="kpi-card" style="--accent:#90a398">
+            <div class="kpi-top"><span>Fila de Auditoria</span><span class="kpi-tag font-mono" style="color:var(--muted)">14 RDOs</span></div>
+            <div class="kpi-num font-mono" id="kPend">3 Pendentes</div>
+            <div class="kpi-foot">5 Conferidos · 6 Aprovados</div>
+          </div>
+        </section>
+
+        <!-- Dual Analytical Cockpit -->
+        <section class="mid-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Evolução Diária por Frente de Serviço (M³)</h2>
+                <p class="panel-sub">Distribuição diária de terraplenagem e cascalhamento vs meta operacional</p>
+              </div>
+              <div class="legend">
+                <span class="leg-item"><span class="leg-sq" style="background:#16a34a"></span>Frente 01</span>
+                <span class="leg-item"><span class="leg-sq" style="background:#38bdf8"></span>Frente 02</span>
+              </div>
+            </div>
+            <svg viewBox="0 0 560 220" width="100%" height="220" role="img" aria-label="Evolução diária por frente">
+              <!-- Gridlines -->
+              <line x1="36" y1="30" x2="544" y2="30" stroke="#ffffff" stroke-opacity="0.08" />
+              <line x1="36" y1="80" x2="544" y2="80" stroke="#ffffff" stroke-opacity="0.08" />
+              <line x1="36" y1="130" x2="544" y2="130" stroke="#ffffff" stroke-opacity="0.08" />
+              <line x1="36" y1="180" x2="544" y2="180" stroke="#ffffff" stroke-opacity="0.14" />
+              <!-- Target line -->
+              <line x1="36" y1="54" x2="544" y2="54" stroke="#90a398" stroke-dasharray="4 4" stroke-width="1.2" />
+              <text x="42" y="48" fill="#90a398" font-size="10" font-family="IBM Plex Mono, monospace">Meta diária 260 m³</text>
+              <!-- Y Labels -->
+              <text x="30" y="34" text-anchor="end" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">300</text>
+              <text x="30" y="84" text-anchor="end" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">200</text>
+              <text x="30" y="134" text-anchor="end" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">100</text>
+              <text x="30" y="184" text-anchor="end" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">0</text>
+              <!-- Bars (8 operational days) -->
+              <g>
+                <rect x="54" y="114" width="20" height="66" rx="2" fill="#16a34a" />
+                <rect x="76" y="132" width="20" height="48" rx="2" fill="#38bdf8" />
+                <text x="75" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">08/12</text>
+
+                <rect x="116" y="92" width="20" height="88" rx="2" fill="#16a34a" />
+                <rect x="138" y="122" width="20" height="58" rx="2" fill="#38bdf8" />
+                <text x="137" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">10/12</text>
+
+                <rect x="178" y="72" width="20" height="108" rx="2" fill="#16a34a" />
+                <rect x="200" y="110" width="20" height="70" rx="2" fill="#38bdf8" />
+                <text x="199" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">11/12</text>
+
+                <rect x="240" y="102" width="20" height="78" rx="2" fill="#16a34a" />
+                <rect x="262" y="118" width="20" height="62" rx="2" fill="#38bdf8" />
+                <text x="261" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">13/12</text>
+
+                <rect x="302" y="64" width="20" height="116" rx="2" fill="#16a34a" />
+                <rect x="324" y="104" width="20" height="76" rx="2" fill="#38bdf8" />
+                <text x="323" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">15/12</text>
+
+                <rect x="364" y="84" width="20" height="96" rx="2" fill="#16a34a" />
+                <rect x="386" y="120" width="20" height="60" rx="2" fill="#38bdf8" />
+                <text x="385" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">16/12</text>
+
+                <rect x="426" y="76" width="20" height="104" rx="2" fill="#16a34a" />
+                <rect x="448" y="98" width="20" height="82" rx="2" fill="#38bdf8" />
+                <text x="447" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">17/12</text>
+
+                <rect x="488" y="60" width="20" height="120" rx="2" fill="#16a34a" />
+                <rect x="510" y="112" width="20" height="68" rx="2" fill="#38bdf8" />
+                <text x="509" y="198" text-anchor="middle" fill="#66786e" font-size="10" font-family="IBM Plex Mono, monospace">18/12</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Telemetria de Horímetros (HI → HF → HT)</h2>
+                <p class="panel-sub">Consolidação de horas produtivas da frota pesada</p>
+              </div>
+              <span class="font-mono" style="font-size:12px;color:var(--amber);font-weight:600">86,50 HT</span>
+            </div>
+
+            <div class="telemetry-split">
+              <div class="bar-stack">
+                <div class="bar-item">
+                  <span class="bar-code font-mono">PC-01</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:94%;background:#16a34a"></div></div>
+                </div>
+                <div class="bar-item">
+                  <span class="bar-code font-mono">MN-04</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:74%;background:#38bdf8"></div></div>
+                </div>
+                <div class="bar-item">
+                  <span class="bar-code font-mono">TR-02</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:56%;background:#f59e0b"></div></div>
+                </div>
+                <div class="bar-item">
+                  <span class="bar-code font-mono">CB-09</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:36%;background:#f59e0b"></div></div>
+                </div>
+              </div>
+
+              <table class="mini-table font-mono">
+                <thead>
+                  <tr>
+                    <th>Equip.</th>
+                    <th>HI</th>
+                    <th>HF</th>
+                    <th style="color:var(--amber)">HT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style="color:var(--text);font-weight:600">PC-01</td>
+                    <td>4.112,0</td>
+                    <td>4.143,4</td>
+                    <td style="color:var(--amber);font-weight:700">31,40</td>
+                  </tr>
+                  <tr>
+                    <td style="color:var(--text);font-weight:600">MN-04</td>
+                    <td>2.840,5</td>
+                    <td>2.865,3</td>
+                    <td style="color:var(--amber);font-weight:700">24,80</td>
+                  </tr>
+                  <tr>
+                    <td style="color:var(--text);font-weight:600">TR-02</td>
+                    <td>1.920,0</td>
+                    <td>1.938,6</td>
+                    <td style="color:var(--amber);font-weight:700">18,60</td>
+                  </tr>
+                  <tr>
+                    <td style="color:var(--text);font-weight:600">CB-09</td>
+                    <td>5.310,2</td>
+                    <td>5.321,9</td>
+                    <td style="color:var(--amber);font-weight:700">11,70</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Live RDO Queue -->
+        <section class="panel">
+          <div class="panel-head" style="margin-bottom:8px">
+            <div>
+              <h2 class="panel-title">Últimos RDOs Recebidos em Tempo Real</h2>
+              <p class="panel-sub">Fila operacional para conferência técnica, ajustes auditados e aprovação</p>
+            </div>
+            <span class="font-mono" style="font-size:11px;color:var(--muted)">Ordenado por data mais recente</span>
+          </div>
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Fazenda / Frente</th>
+                <th>Encarregado</th>
+                <th class="num">Volume M³</th>
+                <th class="num">Frota HT</th>
+                <th class="num">Total 1,50%</th>
+                <th class="num">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="font-mono">18/12/2026</td>
+                <td>Fazenda Santa Clara · Frente 01</td>
+                <td>Edinei Alves</td>
+                <td class="num font-mono" style="color:var(--steel)">412,00</td>
+                <td class="num font-mono" style="color:var(--amber)">9,40</td>
+                <td class="num font-mono">R$ 24.890,00</td>
+                <td class="num status-pend">Pendente</td>
+              </tr>
+              <tr>
+                <td class="font-mono">17/12/2026</td>
+                <td>Fazenda Rio Verde · Frente 02</td>
+                <td>Marcos Ferreira</td>
+                <td class="num font-mono" style="color:var(--steel)">285,00</td>
+                <td class="num font-mono" style="color:var(--amber)">8,20</td>
+                <td class="num font-mono">R$ 18.410,50</td>
+                <td class="num status-conf">Conferido</td>
+              </tr>
+              <tr>
+                <td class="font-mono">16/12/2026</td>
+                <td>Fazenda Santa Clara · Frente 01</td>
+                <td>Edinei Alves</td>
+                <td class="num font-mono" style="color:var(--steel)">510,50</td>
+                <td class="num font-mono" style="color:var(--amber)">10,80</td>
+                <td class="num font-mono">R$ 31.120,00</td>
+                <td class="num status-aprov">Aprovado</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const FRENTE_MAP = {
+      all: { prod: 'R$ 184.620,40', vol: '2.480,50 M³', ht: '86,50 HT', pend: '3 Pendentes' },
+      f1: { prod: 'R$ 114.210,00', vol: '1.520,50 M³', ht: '52,20 HT', pend: '2 Pendentes' },
+      f2: { prod: 'R$ 70.410,40', vol: '960,00 M³', ht: '34,30 HT', pend: '1 Pendente' },
+    };
+    document.getElementById('frenteFilter').addEventListener('change', (e) => {
+      const d = FRENTE_MAP[e.target.value];
+      document.getElementById('kProd').textContent = d.prod;
+      document.getElementById('kVol').textContent = d.vol;
+      document.getElementById('kHt').textContent = d.ht;
+      document.getElementById('kPend').textContent = d.pend;
+    });
+  </script>
+</body>
+</html>

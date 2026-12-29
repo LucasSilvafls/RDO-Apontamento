@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Opção 3 — Executive Dual-Mode | Casagrande RDO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f4f6f5;
+      --sidebar: #0e1713;
+      --sidebar-surface: #15221c;
+      --sidebar-border: #203129;
+      --surface: #ffffff;
+      --surface-alt: #f8faf8;
+      --border: #dce3de;
+      --border-strong: #c7d1ca;
+      --text: #121a16;
+      --muted: #526158;
+      --subtle: #78887f;
+      --emerald: #15803d;
+      --emerald-bright: #22c55e;
+      --emerald-soft: rgba(21, 128, 61, 0.1);
+      --amber: #c26a12;
+      --blue: #1d4ed8;
+    }
+
+    body.dark {
+      --bg: #090e0c;
+      --sidebar: #0c1210;
+      --sidebar-surface: #131b18;
+      --sidebar-border: #202d27;
+      --surface: #111815;
+      --surface-alt: #17201c;
+      --border: #212e28;
+      --border-strong: #2d3e36;
+      --text: #edf3ef;
+      --muted: #93a69b;
+      --subtle: #697c71;
+      --emerald: #22c55e;
+      --emerald-bright: #22c55e;
+      --emerald-soft: rgba(34, 197, 94, 0.13);
+      --amber: #f59e0b;
+      --blue: #60a5fa;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Public Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+    .font-display { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    .font-mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    .layout { display: flex; min-height: 100vh; }
+
+    /* Dark Pine-Charcoal Sidebar (sempre sóbria como no 2º sistema) */
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      background: var(--sidebar);
+      color: #eef3ef;
+      border-right: 1px solid var(--sidebar-border);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 16px;
+      border-bottom: 1px solid var(--sidebar-border);
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: #15803d;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .brand-name {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+    }
+    .contract-card {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--sidebar-surface);
+      border: 1px solid var(--sidebar-border);
+    }
+    .contract-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #8fa196;
+    }
+    .contract-top span:last-child { color: #4ade80; font-weight: 600; }
+    .contract-card strong { display: block; margin-top: 5px; font-size: 13px; color: #ffffff; }
+    .contract-card small { display: block; margin-top: 2px; font-size: 11px; color: #7e9387; }
+
+    .nav-label { margin: 20px 8px 8px; font-size: 11px; color: #6e8377; font-weight: 600; }
+    .nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+    .nav-btn {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #a6b7ad;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.14s ease;
+    }
+    .nav-btn:hover { background: var(--sidebar-surface); color: #ffffff; }
+    .nav-btn.active {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.3);
+      color: #4ade80;
+      font-weight: 600;
+    }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--sidebar-border);
+      padding-top: 14px;
+      font-size: 11px;
+      color: #8fa196;
+    }
+
+    /* Main */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+    .topbar {
+      height: 58px;
+      padding: 0 28px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .crumb { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .crumb strong { color: var(--text); font-weight: 600; }
+
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn-dark {
+      background: #0e1713;
+      border-color: #0e1713;
+      color: #ffffff;
+    }
+    body.dark .btn-dark {
+      background: #15803d;
+      border-color: #22c55e;
+    }
+
+    .content {
+      padding: 24px 28px 36px;
+      max-width: 1360px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .title-block h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .title-block p { margin-top: 3px; font-size: 13px; color: var(--muted); }
+
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg-btn {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .seg-btn.active {
+      background: var(--surface-alt);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    /* Cards */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+    }
+    .card-kicker {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .big-num {
+      margin-top: 10px;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .sub-grid {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      font-size: 12px;
+    }
+    .sub-grid small { display: block; color: var(--subtle); font-size: 11px; }
+    .sub-grid strong { display: block; margin-top: 2px; color: var(--text); }
+
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .chart-head h2 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .chart-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Horizontal bars */
+    .hm-stack { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+    .hm-row { display: grid; grid-template-columns: 62px 1fr 78px; align-items: center; gap: 12px; }
+    .hm-track { height: 12px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .hm-fill { height: 100%; background: var(--amber); border-radius: 3px; }
+
+    /* Table */
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--subtle);
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      font-size: 13px;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--surface-alt); }
+    .num { text-align: right; }
+
+    /* Field Preview Toggle Drawer */
+    .field-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--emerald-soft);
+      border: 1px solid rgba(21, 128, 61, 0.25);
+      font-size: 12.5px;
+    }
+    .field-banner strong { color: var(--emerald); }
+
+    @media (max-width: 1024px) {
+      .sidebar { display: none; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">CG</div>
+        <span class="brand-name">CASAGRANDE</span>
+      </div>
+
+      <div class="contract-card">
+        <div class="contract-top">
+          <span>Contrato ativo</span>
+          <span>Em vigência</span>
+        </div>
+        <strong>Arauco · Proposta 11.136</strong>
+        <small class="font-mono">Rev 006 · Tarifa 1,50%</small>
+      </div>
+
+      <div class="nav-label">Painel Administrativo</div>
+      <nav class="nav">
+        <button class="nav-btn active" type="button"><span>Indicadores</span></button>
+        <button class="nav-btn" type="button"><span>Dashboard Analítico</span></button>
+        <button class="nav-btn" type="button"><span>Fila de Conferência</span><span class="font-mono" style="color:#fbbf24;font-size:11px">3</span></button>
+        <button class="nav-btn" type="button"><span>Cadastros e Tarifas</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div style="color:#ffffff;font-weight:600">Carla Mendes</div>
+        <div>Escritório ADM · Modo Dual</div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="crumb">
+          <strong>Contrato Arauco</strong> · Proposta 11.136 Rev 006 · Painel Executivo RDO
+        </div>
+        <div class="top-actions">
+          <button id="modeBtn" class="btn" type="button">☾ Modo Escuro</button>
+          <button class="btn" type="button">Exportar Excel</button>
+          <button class="btn btn-dark" type="button">Exportar PDF</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="field-banner">
+          <span><strong>Diferencial da Opção 3:</strong> Alto contraste em fundo claro para leitura sob sol em campo + troca instantânea para o Modo Escuro Obsidian no botão acima.</span>
+          <button id="modeBtnInline" class="btn" type="button" style="height:30px">Testar troca Claro / Escuro</button>
+        </div>
+
+        <div class="toolbar">
+          <div class="title-block">
+            <h1>Produção e Auditoria de Estradas Florestais</h1>
+            <p>Consolidação por frente de serviço, horímetro da frota e conferência de RDOs</p>
+          </div>
+          <div class="segmented">
+            <button class="seg-btn" type="button">Ontem</button>
+            <button class="seg-btn" type="button">Semana</button>
+            <button class="seg-btn" type="button">15 dias</button>
+            <button class="seg-btn active" type="button">20 dias</button>
+            <button class="seg-btn" type="button">Mês Completo</button>
+          </div>
+        </div>
+
+        <section class="grid-2">
+          <div class="card">
+            <div class="card-kicker">
+              <span>Produção Consolidada (Preço 1,50%)</span>
+              <span class="font-mono" style="color:var(--emerald);font-weight:600">+8,4% no período</span>
+            </div>
+            <div class="big-num font-mono">R$ 184.620,40</div>
+            <div class="sub-grid font-mono">
+              <div><small>Volume Civil</small><strong>2.480,50 M³</strong></div>
+              <div><small>Área Executada</small><strong>4.120,00 M²</strong></div>
+              <div><small>Frota Ativa</small><strong>86,50 HT</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>Auditoria e Conferência de RDOs</span>
+              <span class="font-mono">14 RDOs · 46 atividades</span>
+            </div>
+            <div class="big-num font-mono" style="color:var(--emerald)">11 Auditados · 3 Pendentes</div>
+            <div class="sub-grid font-mono">
+              <div><small>Pendentes</small><strong style="color:var(--amber)">3 RDOs</strong></div>
+              <div><small>Conferidos</small><strong style="color:var(--blue)">5 RDOs</strong></div>
+              <div><small>Aprovados</small><strong style="color:var(--emerald)">6 RDOs</strong></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="grid-2">
+          <div class="card">
+            <div class="chart-head">
+              <div>
+                <h2>Volume Executado por Frente de Serviço</h2>
+                <p>Comparativo físico entre frentes construtivas</p>
+              </div>
+              <div class="segmented">
+                <button class="seg-btn active" data-unit="m3" type="button">M³</button>
+                <button class="seg-btn" data-unit="m2" type="button">M²</button>
+                <button class="seg-btn" data-unit="rs" type="button">R$</button>
+              </div>
+            </div>
+            <svg id="dualChart" viewBox="0 0 500 205" width="100%" height="205" role="img" aria-label="Volume por Frente"></svg>
+          </div>
+
+          <div class="card">
+            <div class="chart-head">
+              <div>
+                <h2>Horímetro dos Equipamentos (HT)</h2>
+                <p>Horas trabalhadas apuradas por leitura HI → HF</p>
+              </div>
+              <span class="font-mono" style="font-size:12px;color:var(--amber);font-weight:600">86,50 HT</span>
+            </div>
+            <div class="hm-stack">
+              <div class="hm-row">
+                <span class="font-mono" style="font-weight:600;font-size:13px">PC-01</span>
+                <div class="hm-track"><div class="hm-fill" style="width:92%"></div></div>
+                <span class="font-mono" style="text-align:right;font-weight:600;font-size:12px">31,40 HT</span>
+              </div>
+              <div class="hm-row">
+                <span class="font-mono" style="font-weight:600;font-size:13px">MN-04</span>
+                <div class="hm-track"><div class="hm-fill" style="width:74%"></div></div>
+                <span class="font-mono" style="text-align:right;font-weight:600;font-size:12px">24,80 HT</span>
+              </div>
+              <div class="hm-row">
+                <span class="font-mono" style="font-weight:600;font-size:13px">TR-02</span>
+                <div class="hm-track"><div class="hm-fill" style="width:55%"></div></div>
+                <span class="font-mono" style="text-align:right;font-weight:600;font-size:12px">18,60 HT</span>
+              </div>
+              <div class="hm-row">
+                <span class="font-mono" style="font-weight:600;font-size:13px">RC-03</span>
+                <div class="hm-track"><div class="hm-fill" style="width:35%"></div></div>
+                <span class="font-mono" style="text-align:right;font-weight:600;font-size:12px">11,70 HT</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="chart-head" style="margin-bottom:4px">
+            <div>
+              <h2>Conferência de RDOs por Frente</h2>
+              <p>Auditoria direta de medições com proteção contra edição em campo</p>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Frente · Fazenda</th>
+                <th>Encarregado</th>
+                <th class="num">Volume M³</th>
+                <th class="num">Total 1,50%</th>
+                <th class="num">Situação</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="font-mono">18/12/2026</td>
+                <td>Frente 01 — Terraplenagem · Santa Clara</td>
+                <td>Edinei Alves</td>
+                <td class="num font-mono">412,00 M³</td>
+                <td class="num font-mono">R$ 24.890,00</td>
+                <td class="num" style="color:var(--amber);font-weight:600">Pendente</td>
+              </tr>
+              <tr>
+                <td class="font-mono">17/12/2026</td>
+                <td>Frente 02 — Drenagem · Rio Verde</td>
+                <td>Marcos Ferreira</td>
+                <td class="num font-mono">285,00 M³</td>
+                <td class="num font-mono">R$ 18.410,50</td>
+                <td class="num" style="color:var(--blue);font-weight:600">Conferido</td>
+              </tr>
+              <tr>
+                <td class="font-mono">16/12/2026</td>
+                <td>Frente 01 — Terraplenagem · Santa Clara</td>
+                <td>Edinei Alves</td>
+                <td class="num font-mono">510,50 M³</td>
+                <td class="num font-mono">R$ 31.120,00</td>
+                <td class="num" style="color:var(--emerald);font-weight:600">Aprovado</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const UNITS = {
+      m3: [
+        { name: 'Frente 01', v1: 1120, lbl: '1.120 M³' },
+        { name: 'Frente 02', v1: 740, lbl: '740 M³' },
+        { name: 'Frente 03', v1: 620, lbl: '620 M³' },
+      ],
+      m2: [
+        { name: 'Frente 01', v1: 1940, lbl: '1.940 M²' },
+        { name: 'Frente 02', v1: 1280, lbl: '1.280 M²' },
+        { name: 'Frente 03', v1: 900, lbl: '900 M²' },
+      ],
+      rs: [
+        { name: 'Frente 01', v1: 84200, lbl: 'R$ 84,2k' },
+        { name: 'Frente 02', v1: 56900, lbl: 'R$ 56,9k' },
+        { name: 'Frente 03', v1: 43520, lbl: 'R$ 43,5k' },
+      ],
+    };
+
+    function drawDualChart(unit) {
+      const svg = document.getElementById('dualChart');
+      const items = UNITS[unit];
+      const max = Math.max(...items.map(i => i.v1)) * 1.2;
+      const baseY = 170;
+      const maxH = 140;
+      let html = '';
+      for (let i = 0; i <= 3; i++) {
+        const y = baseY - (maxH / 3) * i;
+        html += `<line x1="20" y1="${y}" x2="480" y2="${y}" stroke="currentColor" stroke-opacity="0.1" stroke-dasharray="3 3" />`;
+      }
+      items.forEach((it, idx) => {
+        const w = 88;
+        const x = 58 + idx * 146;
+        const h = (it.v1 / max) * maxH;
+        const y = baseY - h;
+        const fill = idx === 0 ? '#15803d' : idx === 1 ? '#2e7d5b' : '#4d9472';
+        html += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" />`;
+        html += `<text x="${x + w / 2}" y="${y - 8}" text-anchor="middle" fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600">${it.lbl}</text>`;
+        html += `<text x="${x + w / 2}" y="${baseY + 20}" text-anchor="middle" fill="currentColor" fill-opacity="0.7" font-family="Public Sans, sans-serif" font-size="12">${it.name}</text>`;
+      });
+      svg.innerHTML = html;
+    }
+
+    function toggleDarkMode() {
+      document.body.classList.toggle('dark');
+      const isDark = document.body.classList.contains('dark');
+      document.getElementById('modeBtn').textContent = isDark ? '☀ Modo Claro' : '☾ Modo Escuro';
+    }
+
+    document.getElementById('modeBtn').addEventListener('click', toggleDarkMode);
+    document.getElementById('modeBtnInline').addEventListener('click', toggleDarkMode);
+    document.querySelectorAll('[data-unit]').forEach(b => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-unit]').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        drawDualChart(b.dataset.unit);
+      });
+    });
+
+    drawDualChart('m3');
+  </script>
+</body>
+</html>
