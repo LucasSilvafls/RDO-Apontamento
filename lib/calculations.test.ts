@@ -15,12 +15,14 @@ import {
   computeOperationalAnalytics,
   filterAdminRdos,
   formatFormulaSummary,
+  isElevacaoEstradaPackGroup,
   isManagementRole,
   normalizeEquipmentLabel,
   normalizeUserRole,
   resolveAllowedEquipmentsForActivity,
   resolveDateRange,
   resolveDmtActivity,
+  resolveElevacaoEstradaActivity,
   stripTariffsForField,
 } from './calculations';
 import {
@@ -341,4 +343,24 @@ test('resolveAllowedEquipmentsForActivity applies manual links first, then hybri
   );
   assert.equal(generic.mode, 'all');
   assert.equal(generic.equipamentos.length, equipamentos.length);
+});
+
+test('resolveElevacaoEstradaActivity resolves pack combinations with combined tariffs', () => {
+  const act10Dmt1 = resolveElevacaoEstradaActivity(SEED_ACTIVITIES, '10cm', '0 - 2,5 km');
+  assert.ok(act10Dmt1);
+  assert.equal(isElevacaoEstradaPackGroup(act10Dmt1.grupo_dmt), true);
+  assert.equal(act10Dmt1.codigo_sap, 'PACK-EE10-01');
+  // 9.84 (Leito 10cm) + 5.57 (Escavação/Carregamento) + 13.31 (DMT 0-2,5 km) = 28.72
+  assert.equal(act10Dmt1.preco_1_50, 28.72);
+
+  const act25Dmt15 = resolveElevacaoEstradaActivity(SEED_ACTIVITIES, '25cm', '45 - 50 km');
+  assert.ok(act25Dmt15);
+  assert.equal(act25Dmt15.codigo_sap, 'PACK-EE25-15');
+  // 18.48 (Leito 25cm) + 5.57 (Escavação/Carregamento) + 171.18 (DMT 45-50 km) = 195.23
+  assert.equal(act25Dmt15.preco_1_50, 195.23);
+
+  // Volume calculation × combined tariff: 100 × 4 × 0.25 = 100 m³ × 195.23 = R$ 19.523,00
+  const vol = calculateVolume(100, 4, 0.25);
+  assert.equal(vol.ok, true);
+  assert.equal(calculateFinancialValue(vol.value, act25Dmt15.preco_1_50), 19523);
 });

@@ -322,7 +322,57 @@ export const SEED_ACTIVITIES: AdminActivity[] = [
     ativo: true,
     updated_at: '2026-01-10T08:00:00Z',
   },
+  ...buildElevacaoEstradaPackSeedActivities(),
 ];
+
+function buildElevacaoEstradaPackSeedActivities(): AdminActivity[] {
+  const leitos: Array<{ cm: '10cm' | '15cm' | '20cm' | '25cm'; preco: number }> = [
+    { cm: '10cm', preco: 9.84 },
+    { cm: '15cm', preco: 12.95 },
+    { cm: '20cm', preco: 12.9 },
+    { cm: '25cm', preco: 18.48 },
+  ];
+  const faixas: Array<{ ord: string; labelAmigavel: string; dmtFaixa: string; preco: number }> = [
+    { ord: '01', labelAmigavel: '0 a 2,5 km', dmtFaixa: '0 - 2,5 km', preco: 13.31 },
+    { ord: '02', labelAmigavel: '2,5 a 5 km', dmtFaixa: '2,5 - 5 km', preco: 16.08 },
+    { ord: '03', labelAmigavel: '5 a 7,5 km', dmtFaixa: '5 - 7,5 km', preco: 19.31 },
+    { ord: '04', labelAmigavel: '7,5 a 10 km', dmtFaixa: '7,5 - 10 km', preco: 22.94 },
+    { ord: '05', labelAmigavel: '10 a 12,5 km', dmtFaixa: '10 - 12,5 km', preco: 27.33 },
+    { ord: '06', labelAmigavel: '12,5 a 15 km', dmtFaixa: '12,5 - 15 km', preco: 32.72 },
+    { ord: '07', labelAmigavel: '15 a 17,5 km', dmtFaixa: '15 - 17,5 km', preco: 39.31 },
+    { ord: '08', labelAmigavel: '17,5 a 20 km', dmtFaixa: '17,5 - 20 km', preco: 47.32 },
+    { ord: '09', labelAmigavel: '20 a 22,5 km', dmtFaixa: '20 - 22,5 km', preco: 56.68 },
+    { ord: '10', labelAmigavel: '22,5 a 25 km', dmtFaixa: '22,5 - 25 km', preco: 68.13 },
+    { ord: '11', labelAmigavel: '25 a 30 km', dmtFaixa: '25 - 30 km', preco: 82.93 },
+    { ord: '12', labelAmigavel: '30 a 35 km', dmtFaixa: '30 - 35 km', preco: 99.16 },
+    { ord: '13', labelAmigavel: '35 a 40 km', dmtFaixa: '35 - 40 km', preco: 117.21 },
+    { ord: '14', labelAmigavel: '40 a 45 km', dmtFaixa: '40 - 45 km', preco: 141.05 },
+    { ord: '15', labelAmigavel: '45 a 50 km', dmtFaixa: '45 - 50 km', preco: 171.18 },
+  ];
+  const PRECO_ESCAV_CARREG = 5.57;
+
+  const result: AdminActivity[] = [];
+  for (const leito of leitos) {
+    const cmNum = leito.cm.replace('cm', '');
+    for (const faixa of faixas) {
+      const codigoSap = `PACK-EE${cmNum}-${faixa.ord}`;
+      result.push({
+        id: `act-${codigoSap.toLowerCase()}`,
+        codigo_sap: codigoSap,
+        nome_amigavel: `Elevação de Estrada — Leito ${leito.cm} (DMT ${faixa.labelAmigavel})`,
+        nome_tecnico_sap: `PACK-ELEV ESTRADA LEITO ${leito.cm} + ESCAV/CARREG + TRANSP DMT ${faixa.dmtFaixa}`,
+        unidade: 'M³',
+        tipo_calculo: 'volume',
+        grupo_dmt: `elevacao_estrada_${leito.cm}`,
+        dmt_faixa: faixa.dmtFaixa,
+        preco_1_50: Math.round((leito.preco + PRECO_ESCAV_CARREG + faixa.preco) * 100) / 100,
+        ativo: true,
+        updated_at: '2026-01-10T08:00:00Z',
+      });
+    }
+  }
+  return result;
+}
 
 export function buildSeedRdos(): FieldRdo[] {
   return [

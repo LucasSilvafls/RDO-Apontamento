@@ -13,14 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ELEVACAO_LEITO_OPTIONS,
   calculateArea,
   calculateDirect,
   calculateHourmeter,
   calculateUnitBatch,
   calculateVolume,
+  extractElevacaoLeitoKey,
   formatNumberBR,
+  isElevacaoEstradaPackGroup,
   resolveAllowedEquipmentsForActivity,
   resolveDmtActivity,
+  resolveElevacaoEstradaActivity,
+  type ElevacaoLeitoOption,
 } from '@/lib/calculations';
 import type { AuxiliaryRecord, DraftCartItem, FieldActivity } from '@/lib/types';
 
@@ -67,6 +72,7 @@ export function ActivityFormModal({
   const [horimetroInicial, setHorimetroInicial] = useState('');
   const [horimetroFinal, setHorimetroFinal] = useState('');
   const [quantidadeDireta, setQuantidadeDireta] = useState('');
+  const [elevacaoLeito, setElevacaoLeito] = useState<ElevacaoLeitoOption['key']>('10cm');
   const [dmtFaixa, setDmtFaixa] = useState('');
   const [equipamentoTexto, setEquipamentoTexto] = useState('');
   const [equipSearch, setEquipSearch] = useState('');
@@ -78,32 +84,79 @@ export function ActivityFormModal({
   ]);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const catalogActivities = useMemo(() => {
+    const result: FieldActivity[] = [];
+    let addedElevacaoPack = false;
+    for (const act of activities) {
+      if (isElevacaoEstradaPackGroup(act.grupo_dmt)) {
+        if (!addedElevacaoPack) {
+          addedElevacaoPack = true;
+          result.push(act);
+        }
+        continue;
+      }
+      result.push(act);
+    }
+    return result;
+  }, [activities]);
+
   const filteredActivities = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return activities;
-    return activities.filter(
-      (a) =>
+    if (!q) return catalogActivities;
+    return catalogActivities.filter((a) => {
+      if (isElevacaoEstradaPackGroup(a.grupo_dmt)) {
+        return (
+          'elevação de estrada'.includes(q) ||
+          'elevacao de estrada'.includes(q) ||
+          'pack'.includes(q) ||
+          'preparo de leito'.includes(q) ||
+          'dmt'.includes(q) ||
+          a.unidade.toLowerCase().includes(q) ||
+          a.codigo_sap.toLowerCase().includes(q)
+        );
+      }
+      return (
         a.nome_amigavel.toLowerCase().includes(q) ||
         a.unidade.toLowerCase().includes(q) ||
-        a.codigo_sap.includes(q)
-    );
-  }, [activities, search]);
+        a.codigo_sap.toLowerCase().includes(q)
+      );
+    });
+  }, [catalogActivities, search]);
+
+  const isElevacaoPack = isElevacaoEstradaPackGroup(selectedActivity?.grupo_dmt);
+
+  const activeDmtGroup = isElevacaoPack
+    ? `elevacao_estrada_${elevacaoLeito}`
+    : selectedActivity?.grupo_dmt ?? null;
 
   const dmtOptions = useMemo(() => {
-    if (!selectedActivity?.grupo_dmt) return [];
-    return activities
-      .filter((a) => a.grupo_dmt === selectedActivity.grupo_dmt && a.dmt_faixa)
-      .map((a) => a.dmt_faixa as string);
-  }, [activities, selectedActivity]);
+    if (!activeDmtGroup) return [];
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const a of activities) {
+      if (a.grupo_dmt === activeDmtGroup && a.dmt_faixa && !seen.has(a.dmt_faixa)) {
+        seen.add(a.dmt_faixa);
+        options.push(a.dmt_faixa);
+      }
+    }
+    return options;
+  }, [activities, activeDmtGroup]);
 
-  // Atividade efetiva (considera troca automática de código SAP pela faixa DMT)
+  // Atividade efetiva (considera troca automática de código SAP pela faixa DMT e espessura do pack)
   const effectiveActivity = useMemo(() => {
     if (!selectedActivity) return null;
+    if (isElevacaoPack) {
+      const targetFaixa = dmtFaixa || dmtOptions[0] || selectedActivity.dmt_faixa || '';
+      return (
+        resolveElevacaoEstradaActivity(activities, elevacaoLeito, targetFaixa) ||
+        selectedActivity
+      );
+    }
     if (selectedActivity.grupo_dmt && dmtFaixa) {
       return resolveDmtActivity(activities, selectedActivity.grupo_dmt, dmtFaixa) || selectedActivity;
     }
     return selectedActivity;
-  }, [activities, selectedActivity, dmtFaixa]);
+  }, [activities, selectedActivity, isElevacaoPack, elevacaoLeito, dmtFaixa, dmtOptions]);
 
   // Equipamentos permitidos para a atividade selecionada (híbrido: vínculo manual ADM > detecção automática > todos)
   const resolvedEquipments = useMemo(() => {
@@ -131,8 +184,15 @@ export function ActivityFormModal({
     setComprimento('');
     setLargura('');
     // Pré-sugere espessura quando presente no nome (ex: 10cm, 15cm, 20cm, 25cm)
-    const cmMatch = act.nome_amigavel.match(/(\d+)\s*cm/i);
-    setEspessura(cmMatch ? String(Number(cmMatch[1]) / 100) : '');
+    const packLeito = extractElevacaoLeitoKey(act.grupo_dmt);
+    if (packLeito) {
+      setElevacaoLeito(packLeito);
+      const leitoOpt = ELEVACAO_LEITO_OPTIONS.find((opt) => opt.key === packLeito);
+      setEspessura(leitoOpt?.espessuraMeters ?? '0.1');
+    } else {
+      const cmMatch = act.nome_amigavel.match(/(\d+)\s*cm/i);
+      setEspessura(cmMatch ? String(Number(cmMatch[1]) / 100) : '');
+    }
     setFator('1');
     setHorimetroInicial('');
     setHorimetroFinal('');
@@ -371,26 +431,38 @@ export function ActivityFormModal({
                   Nenhuma atividade encontrada para &ldquo;{search}&rdquo;.
                 </div>
               ) : (
-                filteredActivities.map((act) => (
-                  <button
-                    key={act.id}
-                    type="button"
-                    onClick={() => handleSelectActivity(act)}
-                    className="w-full min-h-[60px] flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-[#f2f6f3] active:bg-[#e6efe9] transition-colors cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-[#131a16] leading-snug">
-                        {act.nome_amigavel}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#526058]">
-                        {CALC_LABEL[act.tipo_calculo]}
-                      </p>
-                    </div>
-                    <span className="font-mono text-sm font-semibold text-[#1b5e3f] tabular-nums shrink-0">
-                      {act.unidade}
-                    </span>
-                  </button>
-                ))
+                filteredActivities.map((act) => {
+                  const isPack = isElevacaoEstradaPackGroup(act.grupo_dmt);
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => handleSelectActivity(act)}
+                      className="w-full min-h-[60px] flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-[#f2f6f3] active:bg-[#e6efe9] transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[15px] font-semibold text-[#131a16] leading-snug">
+                            {isPack ? 'Elevação de Estrada' : act.nome_amigavel}
+                          </p>
+                          {isPack && (
+                            <span className="rounded-md bg-[#edf5f0] border border-[#b9d9c5] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#06522e]">
+                              Pack DMT
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#526058]">
+                          {isPack
+                            ? 'Preparo de Leito + Escavação/Carreg. + Transporte DMT · Volume (C × L × E)'
+                            : CALC_LABEL[act.tipo_calculo]}
+                        </p>
+                      </div>
+                      <span className="font-mono text-sm font-semibold text-[#1b5e3f] tabular-nums shrink-0">
+                        {act.unidade}
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -400,13 +472,47 @@ export function ActivityFormModal({
         {selectedActivity && effectiveActivity && (
           <form onSubmit={handleConfirmAdd} className="flex flex-col flex-1 min-h-0">
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Faixa DMT automática (quando aplicável para transporte de solos) */}
+              {/* Espessura do Preparo de Leito (quando Pack Elevação de Estrada) */}
+              {isElevacaoPack && (
+                <div>
+                  <label className="block text-sm font-semibold text-[#131a16] mb-1">
+                    Preparo de Leito com Solo (Espessura)
+                  </label>
+                  <p className="text-xs text-[#526058] mb-2">
+                    Pack completo: Preparo de Leito + Escavação e Carregamento + Transporte de Solos
+                  </p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {ELEVACAO_LEITO_OPTIONS.map((opt) => {
+                      const active = elevacaoLeito === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setElevacaoLeito(opt.key);
+                            setEspessura(opt.espessuraMeters);
+                          }}
+                          className={`min-h-[46px] rounded-xl border px-2 text-sm font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#1b5e3f] bg-[#1b5e3f] text-white'
+                              : 'border-[#cfd7cf] bg-white text-[#131a16] hover:bg-[#f7f8f6]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Faixa DMT automática (quando aplicável para transporte de solos ou pack elevação) */}
               {effectiveActivity.grupo_dmt && dmtOptions.length > 0 && (
                 <div>
                   <label className="block text-sm font-semibold text-[#131a16] mb-2">
                     Faixa de DMT (Distância Média de Transporte)
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
                     {dmtOptions.map((faixa) => {
                       const active = dmtFaixa === faixa;
                       return (
@@ -414,7 +520,7 @@ export function ActivityFormModal({
                           key={faixa}
                           type="button"
                           onClick={() => setDmtFaixa(faixa)}
-                          className={`min-h-[48px] rounded-xl border px-3 text-sm font-semibold transition-colors cursor-pointer ${
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                             active
                               ? 'border-[#1b5e3f] bg-[#1b5e3f] text-white'
                               : 'border-[#cfd7cf] bg-white text-[#131a16] hover:bg-[#f7f8f6]'

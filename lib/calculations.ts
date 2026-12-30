@@ -219,6 +219,43 @@ export function resolveDmtActivity<T extends FieldActivity>(
   );
 }
 
+export const ELEVACAO_ESTRADA_PACK_PREFIX = 'elevacao_estrada_';
+
+export interface ElevacaoLeitoOption {
+  key: '10cm' | '15cm' | '20cm' | '25cm';
+  label: string;
+  espessuraMeters: string;
+  grupoDmt: string;
+}
+
+export const ELEVACAO_LEITO_OPTIONS: ElevacaoLeitoOption[] = [
+  { key: '10cm', label: '10 cm', espessuraMeters: '0.1', grupoDmt: 'elevacao_estrada_10cm' },
+  { key: '15cm', label: '15 cm', espessuraMeters: '0.15', grupoDmt: 'elevacao_estrada_15cm' },
+  { key: '20cm', label: '20 cm', espessuraMeters: '0.2', grupoDmt: 'elevacao_estrada_20cm' },
+  { key: '25cm', label: '25 cm', espessuraMeters: '0.25', grupoDmt: 'elevacao_estrada_25cm' },
+];
+
+export function isElevacaoEstradaPackGroup(grupoDmt: string | null | undefined): boolean {
+  return Boolean(grupoDmt && grupoDmt.startsWith(ELEVACAO_ESTRADA_PACK_PREFIX));
+}
+
+export function extractElevacaoLeitoKey(
+  grupoDmt: string | null | undefined
+): ElevacaoLeitoOption['key'] | null {
+  if (!isElevacaoEstradaPackGroup(grupoDmt)) return null;
+  const suffix = grupoDmt!.slice(ELEVACAO_ESTRADA_PACK_PREFIX.length);
+  const found = ELEVACAO_LEITO_OPTIONS.find((opt) => opt.key === suffix);
+  return found ? found.key : null;
+}
+
+export function resolveElevacaoEstradaActivity<T extends FieldActivity>(
+  activities: T[],
+  leitoKey: ElevacaoLeitoOption['key'],
+  dmtFaixa: string
+): T | null {
+  return resolveDmtActivity(activities, `${ELEVACAO_ESTRADA_PACK_PREFIX}${leitoKey}`, dmtFaixa);
+}
+
 export interface ResolvedActivityEquipments {
   mode: 'manual' | 'auto' | 'all';
   equipamentos: AuxiliaryRecord[];

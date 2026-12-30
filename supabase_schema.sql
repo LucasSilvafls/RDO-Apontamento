@@ -479,6 +479,64 @@ from ins_atividades a
 join seed_atividades s on s.codigo_sap = a.codigo_sap
 on conflict (atividade_id) do update set preco_1_50 = excluded.preco_1_50;
 
+-- Pack combinado: Elevação de Estrada (Preparo de Leito 10/15/20/25cm + Escavação/Carregamento + Transporte de Solos DMT)
+with pack_leitos (cm, preco_leito) as (
+  values
+    ('10cm', 9.84::numeric(12,2)),
+    ('15cm', 12.95::numeric(12,2)),
+    ('20cm', 12.90::numeric(12,2)),
+    ('25cm', 18.48::numeric(12,2))
+),
+pack_faixas (ord, label_amigavel, dmt_faixa, preco_transp) as (
+  values
+    ('01', '0 a 2,5 km',    '0 - 2,5 km',    13.31::numeric(12,2)),
+    ('02', '2,5 a 5 km',    '2,5 - 5 km',    16.08::numeric(12,2)),
+    ('03', '5 a 7,5 km',    '5 - 7,5 km',    19.31::numeric(12,2)),
+    ('04', '7,5 a 10 km',   '7,5 - 10 km',   22.94::numeric(12,2)),
+    ('05', '10 a 12,5 km',  '10 - 12,5 km',  27.33::numeric(12,2)),
+    ('06', '12,5 a 15 km',  '12,5 - 15 km',  32.72::numeric(12,2)),
+    ('07', '15 a 17,5 km',  '15 - 17,5 km',  39.31::numeric(12,2)),
+    ('08', '17,5 a 20 km',  '17,5 - 20 km',  47.32::numeric(12,2)),
+    ('09', '20 a 22,5 km',  '20 - 22,5 km',  56.68::numeric(12,2)),
+    ('10', '22,5 a 25 km',  '22,5 - 25 km',  68.13::numeric(12,2)),
+    ('11', '25 a 30 km',    '25 - 30 km',    82.93::numeric(12,2)),
+    ('12', '30 a 35 km',    '30 - 35 km',    99.16::numeric(12,2)),
+    ('13', '35 a 40 km',    '35 - 40 km',    117.21::numeric(12,2)),
+    ('14', '40 a 45 km',    '40 - 45 km',    141.05::numeric(12,2)),
+    ('15', '45 a 50 km',    '45 - 50 km',    171.18::numeric(12,2))
+),
+pack_rows as (
+  select
+    'PACK-EE' || replace(l.cm, 'cm', '') || '-' || f.ord as codigo_sap,
+    'Elevação de Estrada — Leito ' || l.cm || ' (DMT ' || f.label_amigavel || ')' as nome_amigavel,
+    'PACK-ELEV ESTRADA LEITO ' || l.cm || ' + ESCAV/CARREG + TRANSP DMT ' || f.dmt_faixa as nome_tecnico_sap,
+    'M³'::text as unidade,
+    'volume'::text as tipo_calculo,
+    'elevacao_estrada_' || l.cm as grupo_dmt,
+    f.dmt_faixa,
+    round((l.preco_leito + 5.57 + f.preco_transp)::numeric, 2) as preco_1_50
+  from pack_leitos l
+  cross join pack_faixas f
+),
+ins_pack as (
+  insert into public.atividades (codigo_sap, nome_amigavel, nome_tecnico_sap, unidade, tipo_calculo, grupo_dmt, dmt_faixa)
+  select codigo_sap, nome_amigavel, nome_tecnico_sap, unidade, tipo_calculo, grupo_dmt, dmt_faixa
+  from pack_rows
+  on conflict (codigo_sap) do update set
+    nome_amigavel = excluded.nome_amigavel,
+    nome_tecnico_sap = excluded.nome_tecnico_sap,
+    unidade = excluded.unidade,
+    tipo_calculo = excluded.tipo_calculo,
+    grupo_dmt = excluded.grupo_dmt,
+    dmt_faixa = excluded.dmt_faixa
+  returning id, codigo_sap
+)
+insert into public.atividade_tarifas (atividade_id, preco_1_50)
+select a.id, p.preco_1_50
+from ins_pack a
+join pack_rows p on p.codigo_sap = a.codigo_sap
+on conflict (atividade_id) do update set preco_1_50 = excluded.preco_1_50;
+
 -- Cadastros auxiliares iniciais
 insert into public.cadastros_auxiliares (tipo, nome, codigo)
 values
