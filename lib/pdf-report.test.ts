@@ -20,7 +20,7 @@ import {
 } from './seed-data';
 import type { AdminRdoDetail } from './types';
 
-test('buildPdfReportData preserves exact financial totals, 6-column rows, and daily schedules', () => {
+test('buildPdfReportData preserves exact financial totals and groups rows into day blocks', () => {
   const rdos = buildSeedRdos();
   const details = buildAdminRdoDetails(
     rdos,
@@ -44,41 +44,56 @@ test('buildPdfReportData preserves exact financial totals, 6-column rows, and da
   assert.equal(report.totalRdos, metrics.totalRdos);
   assert.equal(report.diasProdutivos, metrics.diasProdutivos);
 
-  // Summarized table rows match exact activity count & financial sum
-  assert.equal(report.tableRows.length, metrics.totalAtividades);
-  const tableSum = roundTo(
-    report.tableRows.reduce((acc, row) => acc + row.valorTotal, 0),
+  // Day blocks match productive days and exact financial sum
+  assert.equal(report.dayBlocks.length, metrics.diasProdutivos);
+  const dayBlocksSum = roundTo(
+    report.dayBlocks.reduce((acc, block) => acc + block.valorTotalDia, 0),
     2
   );
-  assert.equal(tableSum, metrics.producaoTotal);
+  assert.equal(dayBlocksSum, metrics.producaoTotal);
 
-  // Every monetary string is formatted in Reais (R$) without NBSP issues
-  for (const row of report.tableRows) {
-    assert.ok(row.valorUnitarioFormatado.startsWith('R$ '));
-    assert.ok(row.valorTotalFormatado.startsWith('R$ '));
-    assert.equal(row.valorUnitarioFormatado.includes('\u00A0'), false);
-    assert.equal(row.valorTotalFormatado.includes('\u00A0'), false);
-    assert.ok(row.data.match(/^\d{2}\/\d{2}\/\d{4}$/));
-    assert.ok(row.encarregado.length > 0);
-    assert.ok(row.fazenda.length > 0);
-    assert.ok(row.atividade.length > 0);
-  }
-
-  // Daily schedule totals match total activities across all days and segments
-  const scheduledTotal = report.dailySchedule.reduce(
-    (acc, day) => acc + day.totalAtividades,
+  const dayBlocksActivities = report.dayBlocks.reduce(
+    (acc, block) => acc + block.totalAtividades,
     0
   );
-  assert.equal(scheduledTotal, metrics.totalAtividades);
-  for (const day of report.dailySchedule) {
-    const segSum = day.segments.reduce((acc, seg) => acc + seg.count, 0);
-    assert.equal(segSum, day.totalAtividades);
+  assert.equal(dayBlocksActivities, metrics.totalAtividades);
+
+  // Every monetary string is formatted in Reais (R$) without NBSP issues
+  for (const block of report.dayBlocks) {
+    assert.ok(block.valorTotalDiaFormatado.startsWith('R$ '));
+    assert.equal(block.valorTotalDiaFormatado.includes('\u00A0'), false);
+    for (const sub of block.subGroups) {
+      for (const row of sub.items) {
+        assert.ok(row.valorUnitarioFormatado.startsWith('R$ '));
+        assert.ok(row.valorTotalFormatado.startsWith('R$ '));
+        assert.equal(row.valorUnitarioFormatado.includes('\u00A0'), false);
+        assert.equal(row.valorTotalFormatado.includes('\u00A0'), false);
+        assert.ok(row.atividade.length > 0);
+      }
+    }
   }
 
   // Foreman comparison shares sum close to 100%
   assert.equal(report.foremanComparison.length, metrics.comparacaoEncarregados.length);
   const shareSum = report.foremanComparison.reduce((acc, f) => acc + f.sharePct, 0);
   assert.ok(Math.abs(shareSum - 100) < 0.3);
+});
+
+test('buildPdfReportData unifies singleHeader when a day has one encarregado and fazenda', () => {
+  const details = buildAdminRdoDetails(
+    buildSeedRdos(),
+    SEED_ACTIVITIES,
+    SEED_AUXILIARIES,
+    SEED_PROFILES
+  );
+  const singleDay = details.filter((d) => d.data_rdo === details[details.length - 1].data_rdo);
+  const metrics = computeAdminDashboardMetrics(singleDay);
+  const report = buildPdfReportData(singleDay, metrics, '19/12/2026');
+
+  assert.equal(report.dayBlocks.length, 1);
+  assert.ok(report.dayBlocks[0].singleHeader !== null);
+  assert.equal(report.dayBlocks[0].singleHeader?.encarregado, singleDay[0].encarregado_nome);
+  assert.equal(report.dayBlocks[0].singleHeader?.fazenda, singleDay[0].fazenda_nome);
 });
 
 test('buildPdfReportData aggregates foremen beyond 6 into Outros bucket without losing precision', () => {
@@ -111,28 +126,40 @@ test('buildPdfReportData aggregates foremen beyond 6 into Outros bucket without 
   assert.equal(foremanTotal, metrics.producaoTotal);
 });
 
-test('buildRdoPdfDocument generates valid multi-page PDF for data and single-page PDF for empty state', async () => {
-  const rdos = buildSeedRdos();
+test('buildRdoPdfDocument generates A4 portrait PDFs fitting compact reports on 1 page', async () => {
   const details = buildAdminRdoDetails(
-    rdos,
+    buildSeedRdos(),
     SEED_ACTIVITIES,
     SEED_AUXILIARIES,
     SEED_PROFILES
   );
-  const metrics = computeAdminDashboardMetrics(details);
 
-  const doc = await buildRdoPdfDocument(
-    details,
-    metrics,
-    '10/12/2026 até 30/12/2026',
+  // Single RDO fits cleanly on 1 portrait page
+  const single = [details[0]];
+  const singleMetrics = computeAdminDashboardMetrics(single);
+  const singleDoc = await buildRdoPdfDocument(
+    single,
+    singleMetrics,
+    '30/12/2026',
     undefined,
     { logoDataUrl: null }
   );
-  assert.ok(doc.getNumberOfPages() >= 2);
-  const bytes = doc.output('arraybuffer');
-  assert.ok(bytes.byteLength > 2000);
+  assert.equal(singleDoc.getNumberOfPages(), 1);
+  assert.ok(singleDoc.internal.pageSize.getHeight() > singleDoc.internal.pageSize.getWidth());
 
-  // Empty state renders a clean single page without throwing
+  // 2 days / compact set fits cleanly on 1 portrait page
+  const twoDays = [details[0], details[details.length - 1]];
+  const twoDaysMetrics = computeAdminDashboardMetrics(twoDays);
+  const twoDaysDoc = await buildRdoPdfDocument(
+    twoDays,
+    twoDaysMetrics,
+    '19/12/2026 até 30/12/2026',
+    undefined,
+    { logoDataUrl: null }
+  );
+  assert.equal(twoDaysDoc.getNumberOfPages(), 1);
+
+  // Empty state renders a clean single portrait page
   const emptyMetrics = computeAdminDashboardMetrics([]);
   const emptyDoc = await buildRdoPdfDocument(
     [],

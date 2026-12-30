@@ -8,7 +8,6 @@ import {
 import type {
   AdminDashboardMetrics,
   AdminRdoDetail,
-  UnitMeasure,
 } from './types';
 
 export type RgbColor = [number, number, number];
@@ -29,21 +28,6 @@ export interface PdfForemanSeriesItem {
   color: RgbColor;
 }
 
-export interface PdfDailyScheduleSegment {
-  encarregadoId: string;
-  nome: string;
-  count: number;
-  color: RgbColor;
-}
-
-export interface PdfDailySchedulePoint {
-  date: string;
-  label: string;
-  totalAtividades: number;
-  valorTotal: number;
-  segments: PdfDailyScheduleSegment[];
-}
-
 export interface PdfActivityTableRow {
   data: string;
   encarregado: string;
@@ -55,6 +39,27 @@ export interface PdfActivityTableRow {
   valorTotalFormatado: string;
 }
 
+export interface PdfDaySubGroup {
+  encarregado: string;
+  fazenda: string;
+  items: PdfActivityTableRow[];
+  subtotal: number;
+}
+
+export interface PdfDayBlock {
+  dateIso: string;
+  dateFormatted: string;
+  subGroups: PdfDaySubGroup[];
+  totalAtividades: number;
+  valorTotalDia: number;
+  valorTotalDiaFormatado: string;
+  /** Preenchido quando todos os lançamentos do dia pertencem ao mesmo encarregado e fazenda */
+  singleHeader: {
+    encarregado: string;
+    fazenda: string;
+  } | null;
+}
+
 export interface PdfReportData {
   periodLabel: string;
   customTitle?: string;
@@ -64,19 +69,6 @@ export interface PdfReportData {
   totalRdos: number;
   diasProdutivos: number;
   mediaDiariaValor: number;
-  ticketMedioAtividade: number;
-  mediaAtividadesPorDia: number;
-  fazendasDistintas: number;
-  statusSummary: {
-    aprovados: number;
-    conferidos: number;
-    pendentes: number;
-    total: number;
-    aprovadosPct: number;
-    conferidosPct: number;
-    pendentesPct: number;
-  };
-  unitTotals: Array<{ unit: UnitMeasure; quantidade: number }>;
   dailyRevenue: Array<{
     date: string;
     label: string;
@@ -85,45 +77,35 @@ export interface PdfReportData {
   }>;
   peakRevenueDay: { label: string; valor: number } | null;
   foremanComparison: PdfForemanSeriesItem[];
-  dailySchedule: PdfDailySchedulePoint[];
-  scheduleLegend: Array<{
-    encarregadoId: string;
-    nome: string;
-    color: RgbColor;
-  }>;
-  peakActivityDay: { label: string; totalAtividades: number } | null;
-  topActivities: Array<{
-    nome: string;
-    valorTotal: number;
-    sharePct: number;
-  }>;
+  dayBlocks: PdfDayBlock[];
   tableRows: PdfActivityTableRow[];
 }
 
 // ============================================================================
-// Design Tokens — Casagrande Executive Palette
+// Design Tokens — Casagrande Executive Palette (A4 Retrato)
 // ============================================================================
 const COLORS = {
   evergreenDeep: [4, 40, 23] as RgbColor, // #042817
   evergreenCard: [4, 51, 29] as RgbColor, // #04331D
   forestPrimary: [8, 102, 58] as RgbColor, // #08663A
-  forestMid: [22, 128, 76] as RgbColor, // #16804C
   limeAccent: [163, 198, 40] as RgbColor, // #A3C628
   limeSoft: [205, 227, 124] as RgbColor, // #CDE37C
-  limeDark: [130, 166, 28] as RgbColor, // #82A61C
-  blueStatus: [30, 90, 168] as RgbColor, // #1E5AA8
-  amberStatus: [194, 106, 18] as RgbColor, // #C26A12
+  limeDark: [125, 160, 24] as RgbColor, // #7DA018
   inkPrimary: [15, 31, 23] as RgbColor, // #0F1F17
   inkSecondary: [77, 97, 86] as RgbColor, // #4D6156
   inkMuted: [112, 130, 120] as RgbColor, // #708278
   white: [255, 255, 255] as RgbColor,
   whiteSoft: [184, 209, 196] as RgbColor, // #B8D1C4
   cardDividerDark: [24, 78, 52] as RgbColor, // #184E34
-  surfacePage: [250, 252, 251] as RgbColor, // #FAFCFB
-  surfaceSubtle: [245, 248, 246] as RgbColor, // #F5F8F6
-  surfaceTotal: [235, 244, 239] as RgbColor, // #EBF4EF
+  surfacePage: [251, 253, 252] as RgbColor, // #FBFDFC
+  surfaceSubtle: [246, 249, 247] as RgbColor, // #F6F9F7
+  surfaceDayHeader: [237, 245, 240] as RgbColor, // #EDF5F0
+  surfaceSubGroup: [243, 247, 245] as RgbColor, // #F3F7F5
+  surfaceDaySubtotal: [244, 248, 245] as RgbColor, // #F4F8F5
+  surfaceTotal: [232, 243, 237] as RgbColor, // #E8F3ED
   trackBg: [235, 241, 237] as RgbColor, // #EBF1ED
   borderLight: [219, 229, 223] as RgbColor, // #DBE5DF
+  borderBlock: [207, 221, 213] as RgbColor, // #CFDDD5
   dividerLight: [234, 240, 236] as RgbColor, // #EAF0EC
   gridLine: [230, 237, 233] as RgbColor, // #E6EDE9
   axisLine: [196, 210, 202] as RgbColor, // #C4D2CA
@@ -138,17 +120,17 @@ const SERIES_PALETTE: RgbColor[] = [
   [100, 116, 139], // Slate (also used for "Outros")
 ];
 
-const ORDERED_UNITS: UnitMeasure[] = ['M³', 'M²', 'UN', 'HT', 'HD', 'KM', 'DIÁRIA'];
-
-const PAGE_W = 297;
-const PAGE_H = 210;
-const MARGIN_X = 12;
-const CONTENT_W = PAGE_W - MARGIN_X * 2; // 273mm
+// A4 Retrato (Portrait): 210mm x 297mm
+const PAGE_W = 210;
+const PAGE_H = 297;
+const MARGIN_X = 11;
+const CONTENT_W = PAGE_W - MARGIN_X * 2; // 188mm
+const SAFE_BOTTOM_Y = PAGE_H - 13.5; // 283.5mm (acima do rodapé)
 
 const MAX_FOREMAN_SERIES = 5;
 
 /**
- * Normaliza caracteres especiais de espaço (NBSP) para garantir largura exata no jsPDF.
+ * Normaliza espaços não-quebráveis (NBSP) para medição e renderização exatas no jsPDF.
  */
 export function sanitizePdfText(value: string): string {
   return value.replace(/\u00A0/g, ' ').replace(/\u202F/g, ' ');
@@ -163,14 +145,9 @@ export function formatCompactBRL(value: number): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : '';
   if (abs >= 1_000_000) {
-    const m = abs / 1_000_000;
+    const m = roundTo(abs / 1_000_000, 1);
     const formatted = Number.isInteger(m) ? String(m) : m.toFixed(1).replace('.', ',');
     return `${sign}R$ ${formatted}M`;
-  }
-  if (abs >= 10_000) {
-    const k = roundTo(abs / 1_000, 1);
-    const formatted = Number.isInteger(k) ? String(k) : k.toFixed(1).replace('.', ',');
-    return `${sign}R$ ${formatted}k`;
   }
   if (abs >= 1_000) {
     const k = roundTo(abs / 1_000, 1);
@@ -181,7 +158,7 @@ export function formatCompactBRL(value: number): string {
 }
 
 /**
- * Calcula teto limpo de eixo numérico para gráficos (divisível por 4 para ticks exatos).
+ * Calcula teto limpo de eixo numérico divisível por 4 para ticks exatos.
  */
 export function computeNiceAxisMax(maxVal: number, integerOnly = false): number {
   if (!Number.isFinite(maxVal) || maxVal <= 0) return integerOnly ? 4 : 1000;
@@ -201,8 +178,9 @@ export function computeNiceAxisMax(maxVal: number, integerOnly = false): number 
 }
 
 /**
- * Constrói o modelo de dados consolidado para o relatório PDF preservando 100% da precisão
- * financeira e operacional já computada pela aplicação.
+ * Constrói o modelo de dados consolidado para o relatório PDF em modo retrato,
+ * agrupando os lançamentos em blocos diários (Data + Encarregado + Fazenda) e preservando
+ * 100% da precisão financeira e operacional da aplicação.
  */
 export function buildPdfReportData(
   rdos: AdminRdoDetail[],
@@ -218,38 +196,6 @@ export function buildPdfReportData(
 
   const mediaDiariaValor =
     diasProdutivos > 0 ? roundTo(producaoTotal / diasProdutivos, 2) : 0;
-  const ticketMedioAtividade =
-    totalAtividades > 0 ? roundTo(producaoTotal / totalAtividades, 2) : 0;
-  const mediaAtividadesPorDia =
-    diasProdutivos > 0 ? roundTo(totalAtividades / diasProdutivos, 1) : 0;
-
-  const farmsSet = new Set<string>();
-  for (const rdo of rdos) {
-    if (rdo.itens.length > 0 && rdo.fazenda_nome && rdo.fazenda_nome !== '—') {
-      farmsSet.add(rdo.fazenda_nome);
-    }
-  }
-  if (farmsSet.size === 0) {
-    for (const rdo of rdos) {
-      if (rdo.fazenda_nome && rdo.fazenda_nome !== '—') {
-        farmsSet.add(rdo.fazenda_nome);
-      }
-    }
-  }
-
-  const totalStatus =
-    metrics.aprovadosCount + metrics.conferidosCount + metrics.pendentesCount;
-  const aprovadosPct =
-    totalStatus > 0 ? Math.round((metrics.aprovadosCount / totalStatus) * 100) : 0;
-  const conferidosPct =
-    totalStatus > 0 ? Math.round((metrics.conferidosCount / totalStatus) * 100) : 0;
-  const pendentesPct =
-    totalStatus > 0 ? Math.max(0, 100 - aprovadosPct - conferidosPct) : 0;
-
-  const unitTotals = ORDERED_UNITS.map((unit) => ({
-    unit,
-    quantidade: metrics.totaisPorUnidade[unit] ?? 0,
-  })).filter((entry) => entry.quantidade > 0);
 
   // Evolução diária do faturamento (ordem cronológica)
   const dailyRevenue = [...metrics.evolucaoDiaria].sort((a, b) =>
@@ -267,7 +213,6 @@ export function buildPdfReportData(
     (a, b) => b.valor - a.valor
   );
   const foremanComparison: PdfForemanSeriesItem[] = [];
-  const foremanColorMap = new Map<string, { bucketId: string; nome: string; color: RgbColor }>();
 
   if (rawForemen.length <= MAX_FOREMAN_SERIES + 1) {
     rawForemen.forEach((f, idx) => {
@@ -282,11 +227,6 @@ export function buildPdfReportData(
         diasProdutivos: f.diasProdutivos,
         atividades: f.atividades,
         rdos: f.rdos,
-        color,
-      });
-      foremanColorMap.set(f.encarregadoId, {
-        bucketId: f.encarregadoId,
-        nome: f.nome,
         color,
       });
     });
@@ -307,15 +247,8 @@ export function buildPdfReportData(
         rdos: f.rdos,
         color,
       });
-      foremanColorMap.set(f.encarregadoId, {
-        bucketId: f.encarregadoId,
-        nome: f.nome,
-        color,
-      });
     });
 
-    const otherColor = SERIES_PALETTE[5];
-    const otherLabel = `Outros (${rest.length})`;
     const otherValor = roundTo(
       rest.reduce((acc, f) => acc + f.valor, 0),
       2
@@ -332,112 +265,100 @@ export function buildPdfReportData(
 
     foremanComparison.push({
       encarregadoId: '__outros__',
-      nome: otherLabel,
+      nome: `Outros (${rest.length})`,
       valor: otherValor,
       sharePct: producaoTotal > 0 ? roundTo((otherValor / producaoTotal) * 100, 1) : 0,
       diasProdutivos: otherDays.size,
       atividades: otherAtividades,
       rdos: otherRdos,
-      color: otherColor,
+      color: SERIES_PALETTE[5],
     });
-
-    for (const f of rest) {
-      foremanColorMap.set(f.encarregadoId, {
-        bucketId: '__outros__',
-        nome: otherLabel,
-        color: otherColor,
-      });
-    }
   }
 
-  // Escalonamento/distribuição das atividades ao longo dos dias (por encarregado)
-  const dayBucketMap = new Map<
+  // Listagem detalhada agrupada em blocos por dia (Data + Encarregado + Fazenda)
+  const tableRows: PdfActivityTableRow[] = [];
+  const dayMap = new Map<
     string,
     {
+      dateIso: string;
+      subGroupMap: Map<string, PdfDaySubGroup>;
       totalAtividades: number;
-      valorTotal: number;
-      byBucket: Map<string, number>;
+      valorTotalDia: number;
     }
   >();
 
   for (const rdo of rdos) {
-    const entry = dayBucketMap.get(rdo.data_rdo) ?? {
-      totalAtividades: 0,
-      valorTotal: 0,
-      byBucket: new Map<string, number>(),
-    };
-    const count = rdo.itens.length;
-    entry.totalAtividades += count;
-    entry.valorTotal = roundTo(entry.valorTotal + rdo.valor_total_rdo, 2);
+    if (rdo.itens.length === 0) continue;
 
-    const mapped = foremanColorMap.get(rdo.encarregado_id);
-    const bucketId = mapped ? mapped.bucketId : rdo.encarregado_id;
-    if (count > 0) {
-      entry.byBucket.set(bucketId, (entry.byBucket.get(bucketId) ?? 0) + count);
-    }
-    dayBucketMap.set(rdo.data_rdo, entry);
-  }
-
-  const orderedBuckets = foremanComparison.map((f) => ({
-    encarregadoId: f.encarregadoId,
-    nome: f.nome,
-    color: f.color,
-  }));
-
-  const dailySchedule: PdfDailySchedulePoint[] = Array.from(dayBucketMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, info]) => {
-      const segments: PdfDailyScheduleSegment[] = [];
-      for (const bucket of orderedBuckets) {
-        const count = info.byBucket.get(bucket.encarregadoId) ?? 0;
-        if (count > 0) {
-          segments.push({
-            encarregadoId: bucket.encarregadoId,
-            nome: bucket.nome,
-            count,
-            color: bucket.color,
-          });
-        }
-      }
-      return {
-        date,
-        label: formatDateBR(date).slice(0, 5),
-        totalAtividades: info.totalAtividades,
-        valorTotal: info.valorTotal,
-        segments,
+    let dayEntry = dayMap.get(rdo.data_rdo);
+    if (!dayEntry) {
+      dayEntry = {
+        dateIso: rdo.data_rdo,
+        subGroupMap: new Map<string, PdfDaySubGroup>(),
+        totalAtividades: 0,
+        valorTotalDia: 0,
       };
-    });
-
-  let peakActivityDay: { label: string; totalAtividades: number } | null = null;
-  for (const day of dailySchedule) {
-    if (!peakActivityDay || day.totalAtividades > peakActivityDay.totalAtividades) {
-      peakActivityDay = { label: day.label, totalAtividades: day.totalAtividades };
+      dayMap.set(rdo.data_rdo, dayEntry);
     }
-  }
 
-  const topActivities = metrics.topAtividades.slice(0, 5).map((act) => ({
-    nome: act.nomeAmigavel,
-    valorTotal: act.valorTotal,
-    sharePct:
-      producaoTotal > 0 ? roundTo((act.valorTotal / producaoTotal) * 100, 1) : 0,
-  }));
+    const encNome = sanitizePdfText(rdo.encarregado_nome);
+    const fazNome = sanitizePdfText(rdo.fazenda_nome);
+    const subKey = `${encNome}||${fazNome}`;
+    let subGroup = dayEntry.subGroupMap.get(subKey);
+    if (!subGroup) {
+      subGroup = {
+        encarregado: encNome,
+        fazenda: fazNome,
+        items: [],
+        subtotal: 0,
+      };
+      dayEntry.subGroupMap.set(subKey, subGroup);
+    }
 
-  // Listagem detalhada no formato resumido (estritamente 6 colunas)
-  const tableRows: PdfActivityTableRow[] = [];
-  for (const rdo of rdos) {
     for (const item of rdo.itens) {
-      tableRows.push({
+      const row: PdfActivityTableRow = {
         data: formatDateBR(rdo.data_rdo),
-        encarregado: sanitizePdfText(rdo.encarregado_nome),
-        fazenda: sanitizePdfText(rdo.fazenda_nome),
+        encarregado: encNome,
+        fazenda: fazNome,
         atividade: sanitizePdfText(item.nome_amigavel),
         valorUnitario: item.preco_1_50,
         valorTotal: item.valor_total_1_50,
         valorUnitarioFormatado: formatBRLPdf(item.preco_1_50),
         valorTotalFormatado: formatBRLPdf(item.valor_total_1_50),
-      });
+      };
+      tableRows.push(row);
+      subGroup.items.push(row);
+      subGroup.subtotal = roundTo(subGroup.subtotal + item.valor_total_1_50, 2);
+      dayEntry.totalAtividades += 1;
+      dayEntry.valorTotalDia = roundTo(
+        dayEntry.valorTotalDia + item.valor_total_1_50,
+        2
+      );
     }
   }
+
+  const dayBlocks: PdfDayBlock[] = Array.from(dayMap.values())
+    .sort((a, b) => b.dateIso.localeCompare(a.dateIso))
+    .map((entry) => {
+      const subGroups = Array.from(entry.subGroupMap.values());
+      const singleHeader =
+        subGroups.length === 1
+          ? {
+              encarregado: subGroups[0].encarregado,
+              fazenda: subGroups[0].fazenda,
+            }
+          : null;
+
+      return {
+        dateIso: entry.dateIso,
+        dateFormatted: formatDateBR(entry.dateIso),
+        subGroups,
+        totalAtividades: entry.totalAtividades,
+        valorTotalDia: entry.valorTotalDia,
+        valorTotalDiaFormatado: formatBRLPdf(entry.valorTotalDia),
+        singleHeader,
+      };
+    });
 
   return {
     periodLabel: sanitizePdfText(periodLabel),
@@ -448,32 +369,16 @@ export function buildPdfReportData(
     totalRdos,
     diasProdutivos,
     mediaDiariaValor,
-    ticketMedioAtividade,
-    mediaAtividadesPorDia,
-    fazendasDistintas: farmsSet.size,
-    statusSummary: {
-      aprovados: metrics.aprovadosCount,
-      conferidos: metrics.conferidosCount,
-      pendentes: metrics.pendentesCount,
-      total: totalStatus,
-      aprovadosPct,
-      conferidosPct,
-      pendentesPct,
-    },
-    unitTotals,
     dailyRevenue,
     peakRevenueDay,
     foremanComparison,
-    dailySchedule,
-    scheduleLegend: orderedBuckets,
-    peakActivityDay,
-    topActivities,
+    dayBlocks,
     tableRows,
   };
 }
 
 // ============================================================================
-// Auxiliares de Tipografia e Geometria Vetorial no jsPDF
+// Auxiliares de Tipografia e Geometria Vetorial
 // ============================================================================
 function truncateToWidth(doc: jsPDF, text: string, maxWidth: number): string {
   const clean = sanitizePdfText(text);
@@ -513,8 +418,8 @@ function drawCardFrame(
 ): void {
   doc.setFillColor(...fill);
   doc.setDrawColor(...border);
-  doc.setLineWidth(0.28);
-  doc.roundedRect(x, y, w, h, 2.4, 2.4, 'FD');
+  doc.setLineWidth(0.26);
+  doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
 }
 
 function setDashedLine(doc: jsPDF, pattern: number[]): void {
@@ -556,7 +461,7 @@ async function resolveBrowserLogoDataUrl(): Promise<string | null> {
 }
 
 // ============================================================================
-// Renderização das Seções do PDF
+// Cabeçalhos e Rodapé
 // ============================================================================
 function drawExecutiveHeader(
   doc: jsPDF,
@@ -564,158 +469,169 @@ function drawExecutiveHeader(
   logoDataUrl: string | null,
   emittedAt: string
 ): void {
-  // Fundo Evergreen institucional
   doc.setFillColor(...COLORS.evergreenDeep);
-  doc.rect(0, 0, PAGE_W, 21, 'F');
+  doc.rect(0, 0, PAGE_W, 19.5, 'F');
 
-  // Filete Lima Casagrande
   doc.setFillColor(...COLORS.limeAccent);
-  doc.rect(0, 21, PAGE_W, 1.1, 'F');
+  doc.rect(0, 19.5, PAGE_W, 1.0, 'F');
 
   let titleX = MARGIN_X;
   if (logoDataUrl) {
     try {
       // Proporção original da logo: 275 x 66 (4.167:1)
-      doc.addImage(logoDataUrl, 'PNG', MARGIN_X, 6.1, 34, 8.2, undefined, 'FAST');
-      doc.setDrawColor(255, 255, 255);
-      doc.setLineWidth(0.2);
+      doc.addImage(logoDataUrl, 'PNG', MARGIN_X, 6.0, 29.5, 7.1, undefined, 'FAST');
       doc.setDrawColor(50, 92, 70);
-      doc.line(MARGIN_X + 37.5, 5.2, MARGIN_X + 37.5, 15.8);
-      titleX = MARGIN_X + 41.5;
+      doc.setLineWidth(0.22);
+      doc.line(MARGIN_X + 32.5, 4.8, MARGIN_X + 32.5, 14.8);
+      titleX = MARGIN_X + 35.8;
     } catch {
       titleX = MARGIN_X;
     }
   } else {
-    // Marca tipográfica vetorial de fallback
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(10.5);
     doc.setTextColor(...COLORS.limeAccent);
-    doc.text('CASAGRANDE', MARGIN_X, 11);
+    doc.text('CASAGRANDE', MARGIN_X, 10.2);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
+    doc.setFontSize(5.8);
     doc.setTextColor(...COLORS.whiteSoft);
-    doc.text('TRANSPORTES E LOCAÇÕES', MARGIN_X, 15.2);
+    doc.text('TRANSPORTES E LOCAÇÕES', MARGIN_X, 14.0);
     doc.setDrawColor(50, 92, 70);
-    doc.setLineWidth(0.25);
-    doc.line(MARGIN_X + 37.5, 5.2, MARGIN_X + 37.5, 15.8);
-    titleX = MARGIN_X + 41.5;
+    doc.setLineWidth(0.22);
+    doc.line(MARGIN_X + 32.5, 4.8, MARGIN_X + 32.5, 14.8);
+    titleX = MARGIN_X + 35.8;
   }
 
-  // Título e subtítulo executivo
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12.2);
+  doc.setFontSize(10.3);
   doc.setTextColor(...COLORS.white);
-  doc.text('RELATÓRIO EXECUTIVO DE PRODUÇÃO (RDO)', titleX, 10.2);
+  doc.text('RELATÓRIO EXECUTIVO DE PRODUÇÃO (RDO)', titleX, 9.6);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
+  doc.setFontSize(6.8);
   doc.setTextColor(...COLORS.whiteSoft);
   doc.text(
     'Contrato Arauco · Proposta 11.136 Rev 006 · Base Oficial: Preço 1,50%',
     titleX,
-    15.3
+    14.3
   );
 
-  // Metadados à direita
   const rightX = PAGE_W - MARGIN_X;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.4);
+  doc.setFontSize(6.6);
   doc.setTextColor(...COLORS.whiteSoft);
-  doc.text(`Emitido em ${emittedAt}`, rightX, 9.6, { align: 'right' });
+  doc.text(`Emitido em ${emittedAt}`, rightX, 9.1, { align: 'right' });
 
   const contextText = data.customTitle || data.filterSummary || data.periodLabel;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.0);
   doc.setTextColor(...COLORS.limeSoft);
-  const clippedContext = truncateToWidth(doc, contextText, 92);
-  doc.text(clippedContext, rightX, 15.3, { align: 'right' });
+  doc.text(truncateToWidth(doc, contextText, 58), rightX, 14.3, { align: 'right' });
 }
 
-function drawContinuationHeader(
-  doc: jsPDF,
-  data: PdfReportData
-): void {
+function drawContinuationHeader(doc: jsPDF, data: PdfReportData): void {
   doc.setFillColor(...COLORS.evergreenDeep);
-  doc.rect(0, 0, PAGE_W, 13, 'F');
+  doc.rect(0, 0, PAGE_W, 12.2, 'F');
   doc.setFillColor(...COLORS.limeAccent);
-  doc.rect(0, 13, PAGE_W, 0.9, 'F');
+  doc.rect(0, 12.2, PAGE_W, 0.85, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(8.8);
   doc.setTextColor(...COLORS.white);
-  doc.text('CASAGRANDE — DETALHAMENTO DAS ATIVIDADES (RDO)', MARGIN_X, 8.3);
+  doc.text('CASAGRANDE — LISTAGEM DE ATIVIDADES (RDO)', MARGIN_X, 7.8);
 
-  const summaryRight = `${data.periodLabel}  ·  ${formatNumberBR(data.totalAtividades, 0)} atividade(s)  ·  ${formatBRLPdf(data.producaoTotal)}`;
+  const rightSummary = `${data.periodLabel} · ${formatBRLPdf(data.producaoTotal)}`;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.4);
   doc.setTextColor(...COLORS.limeSoft);
-  doc.text(
-    truncateToWidth(doc, summaryRight, 135),
-    PAGE_W - MARGIN_X,
-    8.3,
-    { align: 'right' }
-  );
+  doc.text(truncateToWidth(doc, rightSummary, 88), PAGE_W - MARGIN_X, 7.8, {
+    align: 'right',
+  });
 }
 
-function drawKpiCards(doc: jsPDF, data: PdfReportData, startY: number): void {
-  const gap = 4;
-  const cardW = (CONTENT_W - gap * 3) / 4; // 65.25mm
-  const cardH = 28;
-  const padX = 4.2;
-  const innerW = cardW - padX * 2; // 56.85mm
+function drawPageFooters(doc: jsPDF): void {
+  const totalPages = doc.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    doc.setDrawColor(...COLORS.borderLight);
+    doc.setLineWidth(0.22);
+    doc.line(MARGIN_X, PAGE_H - 9.8, PAGE_W - MARGIN_X, PAGE_H - 9.8);
 
-  // -------------------------------------------------------------------------
-  // Card 1: Data / Período Filtrado
-  // -------------------------------------------------------------------------
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...COLORS.inkMuted);
+    doc.text(
+      'Casagrande Transportes e Locações · Contrato Arauco (Proposta 11.136 Rev 006) · Valores em Reais (R$) — Preço 1,50%',
+      MARGIN_X,
+      PAGE_H - 5.8
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...COLORS.inkSecondary);
+    doc.text(`Página ${page} de ${totalPages}`, PAGE_W - MARGIN_X, PAGE_H - 5.8, {
+      align: 'right',
+    });
+  }
+}
+
+// ============================================================================
+// Bloco 1: KPIs do Topo (2 Cards: Período Filtrado + Valor Total)
+// ============================================================================
+function drawKpiCards(doc: jsPDF, data: PdfReportData, startY: number): number {
+  const gap = 4;
+  const cardW = (CONTENT_W - gap) / 2; // 92mm cada
+  const cardH = 24;
+  const padX = 4.6;
+  const innerW = cardW - padX * 2; // 82.8mm
+
+  // Card 1: Período Filtrado
   const c1X = MARGIN_X;
   drawCardFrame(doc, c1X, startY, cardW, cardH);
   doc.setFillColor(...COLORS.forestPrimary);
-  doc.roundedRect(c1X + padX, startY + 2.5, 12, 1.1, 0.5, 0.5, 'F');
+  doc.roundedRect(c1X + padX, startY + 2.4, 14, 1.0, 0.5, 0.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
+  doc.setFontSize(6.5);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text('PERÍODO FILTRADO', c1X + padX, startY + 7.4);
+  doc.text('PERÍODO FILTRADO', c1X + padX, startY + 6.9);
 
   const compactPeriod = data.periodLabel.replace(/\s+até\s+/i, ' a ');
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLORS.inkPrimary);
-  const periodStartSize = compactPeriod.length <= 12 ? 14 : 11.2;
-  fitFontSize(doc, compactPeriod, innerW, periodStartSize, 8.5);
-  doc.text(compactPeriod, c1X + padX, startY + 15.2);
+  fitFontSize(doc, compactPeriod, innerW, compactPeriod.length <= 12 ? 14.5 : 13.0, 9.5);
+  doc.text(compactPeriod, c1X + padX, startY + 13.8);
 
   doc.setDrawColor(...COLORS.dividerLight);
   doc.setLineWidth(0.22);
-  doc.line(c1X + padX, startY + 19.6, c1X + cardW - padX, startY + 19.6);
+  doc.line(c1X + padX, startY + 17.2, c1X + cardW - padX, startY + 17.2);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.1);
   doc.setTextColor(...COLORS.inkSecondary);
   const c1Foot = `${data.diasProdutivos} dia(s) produtivo(s) · ${data.totalRdos} RDO(s)`;
-  doc.text(truncateToWidth(doc, c1Foot, innerW), c1X + padX, startY + 24.4);
+  doc.text(truncateToWidth(doc, c1Foot, innerW), c1X + padX, startY + 21.4);
 
-  // -------------------------------------------------------------------------
   // Card 2: Valor Total (Âncora Focal Evergreen)
-  // -------------------------------------------------------------------------
-  const c2X = MARGIN_X + (cardW + gap);
+  const c2X = MARGIN_X + cardW + gap;
   drawCardFrame(doc, c2X, startY, cardW, cardH, COLORS.evergreenCard, COLORS.evergreenCard);
   doc.setFillColor(...COLORS.limeAccent);
-  doc.roundedRect(c2X + padX, startY + 2.5, 14, 1.1, 0.5, 0.5, 'F');
+  doc.roundedRect(c2X + padX, startY + 2.4, 15, 1.0, 0.5, 0.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
+  doc.setFontSize(6.5);
   doc.setTextColor(...COLORS.limeSoft);
-  doc.text('VALOR TOTAL (PREÇO 1,50%)', c2X + padX, startY + 7.4);
+  doc.text('VALOR TOTAL (PREÇO 1,50%)', c2X + padX, startY + 6.9);
 
   const totalText = formatBRLPdf(data.producaoTotal);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLORS.white);
-  fitFontSize(doc, totalText, innerW, 15.5, 10.5);
-  doc.text(totalText, c2X + padX, startY + 15.6);
+  fitFontSize(doc, totalText, innerW, 16.5, 11.5);
+  doc.text(totalText, c2X + padX, startY + 14.2);
 
   doc.setDrawColor(...COLORS.cardDividerDark);
   doc.setLineWidth(0.25);
-  doc.line(c2X + padX, startY + 19.6, c2X + cardW - padX, startY + 19.6);
+  doc.line(c2X + padX, startY + 17.2, c2X + cardW - padX, startY + 17.2);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.1);
@@ -724,128 +640,14 @@ function drawKpiCards(doc: jsPDF, data: PdfReportData, startY: number): void {
     data.diasProdutivos > 0
       ? `Média/dia: ${formatBRLPdf(data.mediaDiariaValor)}`
       : 'Sem faturamento no recorte';
-  doc.text(truncateToWidth(doc, c2Foot, innerW), c2X + padX, startY + 24.4);
+  doc.text(truncateToWidth(doc, c2Foot, innerW), c2X + padX, startY + 21.4);
 
-  // -------------------------------------------------------------------------
-  // Card 3: Quantidade de Atividades Realizadas
-  // -------------------------------------------------------------------------
-  const c3X = MARGIN_X + (cardW + gap) * 2;
-  drawCardFrame(doc, c3X, startY, cardW, cardH);
-  doc.setFillColor(...COLORS.limeAccent);
-  doc.roundedRect(c3X + padX, startY + 2.5, 12, 1.1, 0.5, 0.5, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
-  doc.setTextColor(...COLORS.inkMuted);
-  doc.text('ATIVIDADES REALIZADAS', c3X + padX, startY + 7.4);
-
-  const actCountStr = sanitizePdfText(formatNumberBR(data.totalAtividades, 0));
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15.8);
-  doc.setTextColor(...COLORS.inkPrimary);
-  doc.text(actCountStr, c3X + padX, startY + 15.6);
-
-  const countW = doc.getTextWidth(actCountStr);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(...COLORS.inkSecondary);
-  doc.text(
-    data.totalAtividades === 1 ? 'lançamento' : 'lançamentos',
-    c3X + padX + countW + 2,
-    startY + 15.3
-  );
-
-  doc.setDrawColor(...COLORS.dividerLight);
-  doc.setLineWidth(0.22);
-  doc.line(c3X + padX, startY + 19.6, c3X + cardW - padX, startY + 19.6);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.1);
-  doc.setTextColor(...COLORS.inkSecondary);
-  const c3Foot =
-    data.diasProdutivos > 0
-      ? `Ritmo: ${sanitizePdfText(formatNumberBR(data.mediaAtividadesPorDia, 1))}/dia · ${data.fazendasDistintas} fazenda(s)`
-      : 'Nenhum lançamento registrado';
-  doc.text(truncateToWidth(doc, c3Foot, innerW), c3X + padX, startY + 24.4);
-
-  // -------------------------------------------------------------------------
-  // Card 4: Resumo do Consolidado (Visão rápida de fechamento)
-  // -------------------------------------------------------------------------
-  const c4X = MARGIN_X + (cardW + gap) * 3;
-  drawCardFrame(doc, c4X, startY, cardW, cardH);
-  doc.setFillColor(...COLORS.blueStatus);
-  doc.roundedRect(c4X + padX, startY + 2.5, 12, 1.1, 0.5, 0.5, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
-  doc.setTextColor(...COLORS.inkMuted);
-  doc.text('RESUMO DO CONSOLIDADO', c4X + padX, startY + 7.4);
-
-  // Contadores de conferência em 3 mini-colunas limpas
-  const statusItems: Array<{ label: string; value: number; color: RgbColor }> = [
-    { label: 'Aprov.', value: data.statusSummary.aprovados, color: COLORS.forestPrimary },
-    { label: 'Conf.', value: data.statusSummary.conferidos, color: COLORS.blueStatus },
-    { label: 'Pend.', value: data.statusSummary.pendentes, color: COLORS.amberStatus },
-  ];
-  const colStep = innerW / 3;
-  statusItems.forEach((st, idx) => {
-    const sx = c4X + padX + idx * colStep;
-    const valStr = String(st.value);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(...st.color);
-    doc.text(valStr, sx, startY + 13.4);
-
-    const vw = doc.getTextWidth(valStr);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    doc.setTextColor(...COLORS.inkSecondary);
-    doc.text(st.label, sx + vw + 1.1, startY + 13.2);
-  });
-
-  // Barra de progresso consolidada de fechamento
-  const barY = startY + 15.6;
-  const barH = 2.0;
-  doc.setFillColor(...COLORS.trackBg);
-  doc.roundedRect(c4X + padX, barY, innerW, barH, 0.9, 0.9, 'F');
-
-  if (data.statusSummary.total > 0) {
-    let cursorX = c4X + padX;
-    const segments: Array<{ count: number; color: RgbColor }> = [
-      { count: data.statusSummary.aprovados, color: COLORS.forestPrimary },
-      { count: data.statusSummary.conferidos, color: COLORS.blueStatus },
-      { count: data.statusSummary.pendentes, color: COLORS.amberStatus },
-    ];
-    for (const seg of segments) {
-      if (seg.count <= 0) continue;
-      const segW = (seg.count / data.statusSummary.total) * innerW;
-      doc.setFillColor(...seg.color);
-      doc.rect(cursorX, barY, segW, barH, 'F');
-      cursorX += segW;
-    }
-  }
-
-  doc.setDrawColor(...COLORS.dividerLight);
-  doc.setLineWidth(0.22);
-  doc.line(c4X + padX, startY + 19.6, c4X + cardW - padX, startY + 19.6);
-
-  // Consolidado físico (principais unidades medidas) ou ticket médio
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(...COLORS.inkSecondary);
-  const unitSummary =
-    data.unitTotals.length > 0
-      ? data.unitTotals
-          .slice(0, 3)
-          .map((u) => `${u.unit}: ${sanitizePdfText(formatNumberBR(u.quantidade, 1))}`)
-          .join(' · ')
-      : `Ticket médio: ${formatBRLPdf(data.ticketMedioAtividade)}`;
-  doc.text(truncateToWidth(doc, unitSummary, innerW), c4X + padX, startY + 24.4);
+  return startY + cardH;
 }
 
-/**
- * Gráfico 1: Evolução do Faturamento Diário (Colunas vetoriais + Linha de Média)
- */
+// ============================================================================
+// Bloco 2: Análises Visuais (Evolução Diária + Desempenho por Encarregado)
+// ============================================================================
 function drawRevenueEvolutionChart(
   doc: jsPDF,
   data: PdfReportData,
@@ -856,36 +658,36 @@ function drawRevenueEvolutionChart(
 ): void {
   drawCardFrame(doc, x, y, w, h);
 
-  const padX = 4.8;
+  const padX = 4.2;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.4);
+  doc.setFontSize(8.8);
   doc.setTextColor(...COLORS.inkPrimary);
-  doc.text('Evolução do Faturamento Diário', x + padX, y + 6.5);
+  doc.text('Evolução do Faturamento Diário', x + padX, y + 6.0);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.9);
+  doc.setFontSize(6.3);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text('Produção financeira consolidada por dia (R$ · Preço 1,50%)', x + padX, y + 10.4);
+  doc.text('Produção consolidada por dia (R$ · Preço 1,50%)', x + padX, y + 9.5);
 
   if (data.peakRevenueDay) {
-    const peakText = `Pico: ${formatBRLPdf(data.peakRevenueDay.valor)} (${data.peakRevenueDay.label})`;
+    const peakText = `Pico: ${formatCompactBRL(data.peakRevenueDay.valor)} (${data.peakRevenueDay.label})`;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.6);
     doc.setTextColor(...COLORS.forestPrimary);
-    doc.text(peakText, x + w - padX, y + 6.5, { align: 'right' });
+    doc.text(peakText, x + w - padX, y + 6.0, { align: 'right' });
 
     if (data.dailyRevenue.length >= 2 && data.mediaDiariaValor > 0) {
-      const avgLegend = `Média/dia: ${formatBRLPdf(data.mediaDiariaValor)}`;
+      const avgLegend = `Média: ${formatCompactBRL(data.mediaDiariaValor)}`;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.6);
+      doc.setFontSize(6.2);
       doc.setTextColor(...COLORS.limeDark);
       const avgW = doc.getTextWidth(avgLegend);
-      doc.text(avgLegend, x + w - padX, y + 10.4, { align: 'right' });
+      doc.text(avgLegend, x + w - padX, y + 9.5, { align: 'right' });
 
       doc.setDrawColor(...COLORS.limeDark);
-      doc.setLineWidth(0.4);
-      setDashedLine(doc, [1.3, 1.0]);
-      doc.line(x + w - padX - avgW - 6.2, y + 9.6, x + w - padX - avgW - 1.6, y + 9.6);
+      doc.setLineWidth(0.36);
+      setDashedLine(doc, [1.2, 0.9]);
+      doc.line(x + w - padX - avgW - 5.2, y + 8.8, x + w - padX - avgW - 1.3, y + 8.8);
       setDashedLine(doc, []);
     }
   }
@@ -893,7 +695,7 @@ function drawRevenueEvolutionChart(
   const series = data.dailyRevenue;
   if (series.length === 0) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(...COLORS.inkMuted);
     doc.text('Sem dados de faturamento no período.', x + w / 2, y + h / 2 + 2, {
       align: 'center',
@@ -901,11 +703,11 @@ function drawRevenueEvolutionChart(
     return;
   }
 
-  const plotX = x + 19.5;
-  const plotRight = x + w - 5.5;
+  const plotX = x + 16.8;
+  const plotRight = x + w - 4.4;
   const plotW = plotRight - plotX;
-  const plotTop = y + 16.5;
-  const plotBottom = y + h - 10.5;
+  const plotTop = y + 14.8;
+  const plotBottom = y + h - 8.8;
   const plotH = plotBottom - plotTop;
 
   const maxVal = Math.max(...series.map((d) => d.valor), 0);
@@ -919,34 +721,34 @@ function drawRevenueEvolutionChart(
     const tickVal = niceMax * ratio;
 
     doc.setDrawColor(...(i === 0 ? COLORS.axisLine : COLORS.gridLine));
-    doc.setLineWidth(i === 0 ? 0.3 : 0.2);
-    if (i > 0) setDashedLine(doc, [1.2, 1.2]);
+    doc.setLineWidth(i === 0 ? 0.28 : 0.18);
+    if (i > 0) setDashedLine(doc, [1.1, 1.1]);
     else setDashedLine(doc, []);
     doc.line(plotX, gy, plotRight, gy);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.4);
+    doc.setFontSize(5.9);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text(formatCompactBRL(tickVal), plotX - 2.2, gy + 1.1, { align: 'right' });
+    doc.text(formatCompactBRL(tickVal), plotX - 1.8, gy + 1.0, { align: 'right' });
   }
   setDashedLine(doc, []);
 
-  // Linha tracejada da média diária desenhada atrás das barras (sem sobrepor rótulos)
+  // Linha tracejada da média diária atrás das barras
   const n = series.length;
   if (n >= 2 && data.mediaDiariaValor > 0 && data.mediaDiariaValor <= niceMax) {
     const avgY = plotBottom - (data.mediaDiariaValor / niceMax) * plotH;
     doc.setDrawColor(...COLORS.limeDark);
-    doc.setLineWidth(0.38);
-    setDashedLine(doc, [2.0, 1.5]);
+    doc.setLineWidth(0.35);
+    setDashedLine(doc, [1.8, 1.4]);
     doc.line(plotX, avgY, plotRight, avgY);
     setDashedLine(doc, []);
   }
 
   // Barras de faturamento
   const slotW = plotW / n;
-  const barW = Math.min(18, Math.max(2.6, slotW * 0.56));
-  const showAllBarLabels = n <= 11 && slotW >= 10.5;
-  const xTickStep = n <= 14 ? 1 : Math.ceil(n / 13);
+  const barW = Math.min(15, Math.max(2.2, slotW * 0.56));
+  const showAllBarLabels = n <= 7 && slotW >= 11;
+  const xTickStep = n <= 9 ? 1 : Math.ceil(n / 8);
 
   let peakIndex = 0;
   for (let i = 1; i < n; i++) {
@@ -962,41 +764,38 @@ function drawRevenueEvolutionChart(
     const isPeak = i === peakIndex && n > 1;
 
     doc.setFillColor(...(isPeak ? COLORS.evergreenCard : COLORS.forestPrimary));
-    const radius = Math.min(1.4, barW / 3, barH / 2);
-    if (barH > 1.8) {
+    const radius = Math.min(1.2, barW / 3, barH / 2);
+    if (barH > 1.6) {
       doc.roundedRect(bx, by, barW, barH, radius, radius, 'F');
-      // Base reta para assentar no eixo X
       doc.rect(bx, plotBottom - Math.min(radius, barH), barW, Math.min(radius, barH), 'F');
     } else {
       doc.rect(bx, by, barW, barH, 'F');
     }
 
-    // Rótulo de valor acima da barra com fundo branco sutil para nunca colidir com linhas de grade
     if (showAllBarLabels || i === peakIndex) {
       const labelText = n === 1 ? formatBRLPdf(pt.valor) : formatCompactBRL(pt.valor);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(n === 1 ? 7.8 : 6.1);
+      doc.setFontSize(n === 1 ? 7.2 : 5.8);
       const lw = doc.getTextWidth(labelText);
-      const labelY = Math.max(plotTop - 1.2, by - 1.6);
+      const labelY = Math.max(plotTop - 1.0, by - 1.4);
       doc.setFillColor(...COLORS.white);
-      doc.rect(cx - lw / 2 - 0.8, labelY - 2.4, lw + 1.6, 3.0, 'F');
+      doc.rect(cx - lw / 2 - 0.6, labelY - 2.2, lw + 1.2, 2.7, 'F');
       doc.setTextColor(...(isPeak ? COLORS.evergreenCard : COLORS.inkPrimary));
       doc.text(labelText, cx, labelY, { align: 'center' });
     }
 
-    // Rótulo eixo X (DD/MM)
-    if (i % xTickStep === 0 || i === n - 1) {
+    const isFarEnoughFromEnd = n - 1 - i >= xTickStep;
+    const shouldDrawXTick =
+      i === n - 1 || (i % xTickStep === 0 && (xTickStep === 1 || isFarEnoughFromEnd));
+    if (shouldDrawXTick) {
       doc.setFont('helvetica', isPeak ? 'bold' : 'normal');
-      doc.setFontSize(6.5);
+      doc.setFontSize(6.0);
       doc.setTextColor(...(isPeak ? COLORS.inkPrimary : COLORS.inkSecondary));
-      doc.text(pt.label, cx, plotBottom + 4.4, { align: 'center' });
+      doc.text(pt.label, cx, plotBottom + 3.9, { align: 'center' });
     }
   }
 }
 
-/**
- * Gráfico 2: Comparação de Desempenho entre Encarregados (Barras Horizontais Executivas)
- */
 function drawForemanComparisonChart(
   doc: jsPDF,
   data: PdfReportData,
@@ -1007,508 +806,545 @@ function drawForemanComparisonChart(
 ): void {
   drawCardFrame(doc, x, y, w, h);
 
-  const padX = 4.8;
+  const padX = 4.2;
   const innerW = w - padX * 2;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.4);
+  doc.setFontSize(8.8);
   doc.setTextColor(...COLORS.inkPrimary);
-  doc.text('Desempenho por Encarregado', x + padX, y + 6.5);
+  doc.text('Desempenho por Encarregado', x + padX, y + 6.0);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.9);
+  doc.setFontSize(6.3);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text('Comparativo financeiro, participação e produção', x + padX, y + 10.4);
+  doc.text('Comparativo financeiro e produção', x + padX, y + 9.5);
 
   const foremen = data.foremanComparison;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
+  doc.setFontSize(6.6);
   doc.setTextColor(...COLORS.inkSecondary);
   doc.text(
     `${foremen.length} ${foremen.length === 1 ? 'equipe' : 'equipes'}`,
     x + w - padX,
-    y + 6.6,
+    y + 6.0,
     { align: 'right' }
   );
 
   if (foremen.length === 0) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text('Sem dados de encarregados no período.', x + w / 2, y + h / 2 + 2, {
+    doc.text('Sem dados de encarregados.', x + w / 2, y + h / 2 + 2, {
       align: 'center',
     });
     return;
   }
 
-  const listTop = y + 13.6;
-  const listBottom = y + h - 2.6;
+  const listTop = y + 12.6;
+  const listBottom = y + h - 2.4;
   const availH = listBottom - listTop;
   const count = foremen.length;
   const maxVal = Math.max(...foremen.map((f) => f.valor), 1);
 
-  const idealPitch = count <= 2 ? 17.5 : count === 3 ? 14.5 : availH / count;
+  const compactMode = count >= 5;
+  const idealPitch = count <= 2 ? 15.5 : count === 3 ? 12.6 : availH / count;
   const pitch = Math.min(idealPitch, availH / count);
   const totalBlockH = pitch * count;
   const startOffsetY =
     count <= 3 ? listTop + Math.max(0, (availH - totalBlockH) / 2) : listTop;
-  const barH = count <= 3 ? 3.4 : count === 4 ? 2.6 : 1.9;
-  const compactMode = count >= 5;
+  const barH = count <= 3 ? 2.9 : count === 4 ? 2.3 : 1.75;
 
   foremen.forEach((f, idx) => {
     const rowY = startOffsetY + idx * pitch;
 
-    // Indicador de cor + Nome do Encarregado
     doc.setFillColor(...f.color);
-    doc.roundedRect(
-      x + padX,
-      rowY + (compactMode ? 0.25 : 0.5),
-      compactMode ? 2.0 : 2.2,
-      compactMode ? 2.0 : 2.2,
-      0.5,
-      0.5,
-      'F'
-    );
+    const dotSize = compactMode ? 1.8 : 2.1;
+    doc.roundedRect(x + padX, rowY + 0.35, dotSize, dotSize, 0.45, 0.45, 'F');
 
     const valFormatted = formatBRLPdf(f.valor);
     const shareText = `(${sanitizePdfText(formatNumberBR(f.sharePct, 1))}%)`;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(compactMode ? 7.2 : 8.1);
+    doc.setFontSize(compactMode ? 6.6 : 7.4);
     const valW = doc.getTextWidth(valFormatted);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(compactMode ? 6.0 : 6.8);
+    doc.setFontSize(compactMode ? 5.6 : 6.2);
     const shareW = doc.getTextWidth(shareText);
 
-    const maxNameW = innerW - (valW + shareW + 7.5);
+    const maxNameW = innerW - (valW + shareW + 5.6);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(compactMode ? 7.1 : 8.0);
+    doc.setFontSize(compactMode ? 6.6 : 7.4);
     doc.setTextColor(...COLORS.inkPrimary);
     doc.text(
-      truncateToWidth(doc, f.nome, Math.max(20, maxNameW)),
-      x + padX + 3.4,
-      rowY + (compactMode ? 2.0 : 2.4)
+      truncateToWidth(doc, f.nome, Math.max(16, maxNameW)),
+      x + padX + dotSize + 1.3,
+      rowY + (compactMode ? 1.9 : 2.2)
     );
 
-    // Valor + % à direita
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(compactMode ? 6.0 : 6.8);
+    doc.setFontSize(compactMode ? 5.6 : 6.2);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text(shareText, x + w - padX, rowY + (compactMode ? 2.0 : 2.35), {
+    doc.text(shareText, x + w - padX, rowY + (compactMode ? 1.9 : 2.2), {
       align: 'right',
     });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(compactMode ? 7.2 : 8.1);
+    doc.setFontSize(compactMode ? 6.6 : 7.4);
     doc.setTextColor(...COLORS.evergreenCard);
     doc.text(
       valFormatted,
-      x + w - padX - shareW - 1.4,
-      rowY + (compactMode ? 2.0 : 2.4),
+      x + w - padX - shareW - 1.0,
+      rowY + (compactMode ? 1.9 : 2.2),
       { align: 'right' }
     );
 
-    // Barra de progresso proporcional
-    const barY = rowY + (compactMode ? 3.1 : 4.2);
+    const barY = rowY + (compactMode ? 2.85 : 3.7);
     doc.setFillColor(...COLORS.trackBg);
     doc.roundedRect(x + padX, barY, innerW, barH, barH / 2, barH / 2, 'F');
 
-    const fillW = Math.max(2.2, (f.valor / maxVal) * innerW);
+    const fillW = Math.max(2.0, (f.valor / maxVal) * innerW);
     doc.setFillColor(...f.color);
     doc.roundedRect(x + padX, barY, Math.min(innerW, fillW), barH, barH / 2, barH / 2, 'F');
 
-    // Legenda de produtividade abaixo da barra (compacta sem colisão com o próximo item)
-    const metaY = barY + barH + (compactMode ? 2.2 : 3.3);
+    const metaY = barY + barH + (compactMode ? 2.0 : 2.8);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(compactMode ? 5.8 : 6.6);
+    doc.setFontSize(compactMode ? 5.4 : 6.1);
     doc.setTextColor(...COLORS.inkMuted);
     const metaText = compactMode
       ? `${f.diasProdutivos}d · ${f.atividades} ativ. · ${f.rdos} RDO(s)`
-      : `${f.diasProdutivos} dia(s) produtivo(s) · ${f.atividades} atividade(s) · ${f.rdos} RDO(s)`;
+      : `${f.diasProdutivos} dia(s) · ${f.atividades} atividade(s) · ${f.rdos} RDO(s)`;
     doc.text(truncateToWidth(doc, metaText, innerW), x + padX, metaY);
 
-    // Linha divisória sutil entre itens (exceto o último)
     if (idx < count - 1) {
-      const divY = rowY + pitch - (compactMode ? 0.55 : 1.5);
+      const divY = rowY + pitch - (compactMode ? 0.5 : 1.1);
       doc.setDrawColor(...COLORS.dividerLight);
-      doc.setLineWidth(0.18);
+      doc.setLineWidth(0.16);
       doc.line(x + padX, divY, x + w - padX, divY);
     }
   });
 }
 
-/**
- * Gráfico 3: Escalonamento e Distribuição das Atividades ao Longo dos Dias
- * - Multi-dia: Colunas empilhadas por encarregado + linha tracejada de média diária
- * - Dia único: Cadência do dia (esquerda) + Distribuição das principais atividades no dia (direita)
- */
-function drawDailyActivityScheduleChart(
+// ============================================================================
+// Bloco 3: Listagem Resumida por Blocos de Dia + Total Geral
+// ============================================================================
+const LIST_COL = {
+  activityX: MARGIN_X + 3.8,
+  activityMaxW: 118,
+  unitRightX: MARGIN_X + 153,
+  totalRightX: MARGIN_X + CONTENT_W - 3.6,
+};
+
+function drawListingColumnHeader(doc: jsPDF, y: number): number {
+  const h = 6.4;
+  doc.setFillColor(...COLORS.forestPrimary);
+  doc.roundedRect(MARGIN_X, y, CONTENT_W, h, 1.3, 1.3, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...COLORS.white);
+  doc.text('Atividade', LIST_COL.activityX, y + 4.3);
+  doc.text('Valor Unitário', LIST_COL.unitRightX, y + 4.3, { align: 'right' });
+  doc.text('Valor Total', LIST_COL.totalRightX, y + 4.3, { align: 'right' });
+
+  return y + h + 2.4;
+}
+
+function measureActivityRow(
+  doc: jsPDF,
+  row: PdfActivityTableRow
+): { lines: string[]; height: number } {
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  const lines = doc.splitTextToSize(row.atividade, LIST_COL.activityMaxW) as string[];
+  const safeLines = lines.length > 0 ? lines : ['—'];
+  const lineH = 3.4;
+  const height = Math.max(6.2, safeLines.length * lineH + 2.8);
+  return { lines: safeLines, height };
+}
+
+function drawDayBlockHeader(
+  doc: jsPDF,
+  block: PdfDayBlock,
+  y: number,
+  isContinuation: boolean
+): number {
+  const h = 7.0;
+  doc.setFillColor(...COLORS.surfaceDayHeader);
+  doc.rect(MARGIN_X, y, CONTENT_W, h, 'F');
+
+  // Filete lateral verde-floresta identificando o bloco do dia
+  doc.setFillColor(...COLORS.forestPrimary);
+  doc.rect(MARGIN_X, y, 1.6, h, 'F');
+
+  // Data em destaque
+  const dateLabel = isContinuation
+    ? `${block.dateFormatted} (continuação)`
+    : block.dateFormatted;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.0);
+  doc.setTextColor(...COLORS.evergreenCard);
+  doc.text(dateLabel, MARGIN_X + 3.8, y + 4.7);
+  const dateW = doc.getTextWidth(dateLabel);
+
+  // Os 3 primeiros campos unificados no cabeçalho do bloco: Data · Encarregado · Fazenda
+  const rightCountText = `${block.totalAtividades} ${
+    block.totalAtividades === 1 ? 'atividade' : 'atividades'
+  }`;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.9);
+  doc.setTextColor(...COLORS.inkSecondary);
+  const rightCountW = doc.getTextWidth(rightCountText);
+  doc.text(rightCountText, LIST_COL.totalRightX, y + 4.6, { align: 'right' });
+
+  const metaX = MARGIN_X + 3.8 + dateW + 2.8;
+  const maxMetaW = LIST_COL.totalRightX - rightCountW - 4 - metaX;
+
+  if (block.singleHeader) {
+    const combinedMeta = `·  ${block.singleHeader.encarregado}  ·  ${block.singleHeader.fazenda}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...COLORS.inkPrimary);
+    doc.text(truncateToWidth(doc, combinedMeta, Math.max(20, maxMetaW)), metaX, y + 4.6);
+  } else {
+    const uniqueForemen = new Set(block.subGroups.map((g) => g.encarregado)).size;
+    const uniqueFarms = new Set(block.subGroups.map((g) => g.fazenda)).size;
+    const multiMeta = `·  ${uniqueForemen} ${
+      uniqueForemen === 1 ? 'encarregado' : 'encarregados'
+    }  ·  ${uniqueFarms} ${uniqueFarms === 1 ? 'fazenda' : 'fazendas'}`;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.3);
+    doc.setTextColor(...COLORS.inkSecondary);
+    doc.text(truncateToWidth(doc, multiMeta, Math.max(20, maxMetaW)), metaX, y + 4.6);
+  }
+
+  // Borda inferior do cabeçalho do bloco
+  doc.setDrawColor(...COLORS.borderBlock);
+  doc.setLineWidth(0.22);
+  doc.line(MARGIN_X, y + h, MARGIN_X + CONTENT_W, y + h);
+
+  return y + h;
+}
+
+function drawSubGroupBanner(
+  doc: jsPDF,
+  subGroup: PdfDaySubGroup,
+  y: number
+): number {
+  const h = 5.4;
+  doc.setFillColor(...COLORS.surfaceSubGroup);
+  doc.rect(MARGIN_X, y, CONTENT_W, h, 'F');
+
+  doc.setFillColor(...COLORS.limeAccent);
+  doc.rect(MARGIN_X, y, 1.6, h, 'F');
+
+  const label = `${subGroup.encarregado}  ·  ${subGroup.fazenda}`;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.1);
+  doc.setTextColor(...COLORS.inkSecondary);
+  doc.text(
+    truncateToWidth(doc, label, CONTENT_W - 10),
+    MARGIN_X + 3.8,
+    y + 3.7
+  );
+
+  doc.setDrawColor(...COLORS.dividerLight);
+  doc.setLineWidth(0.18);
+  doc.line(MARGIN_X, y + h, MARGIN_X + CONTENT_W, y + h);
+
+  return y + h;
+}
+
+function drawActivityRow(
+  doc: jsPDF,
+  row: PdfActivityTableRow,
+  measured: { lines: string[]; height: number },
+  y: number,
+  striped: boolean
+): number {
+  const { lines, height } = measured;
+
+  if (striped) {
+    doc.setFillColor(...COLORS.surfaceSubtle);
+    doc.rect(MARGIN_X, y, CONTENT_W, height, 'F');
+  } else {
+    doc.setFillColor(...COLORS.white);
+    doc.rect(MARGIN_X, y, CONTENT_W, height, 'F');
+  }
+
+  // Borda inferior sutil da linha
+  doc.setDrawColor(...COLORS.dividerLight);
+  doc.setLineWidth(0.18);
+  doc.line(MARGIN_X, y + height, MARGIN_X + CONTENT_W, y + height);
+
+  // Texto da atividade (1 ou mais linhas centralizadas verticalmente)
+  const lineH = 3.4;
+  const textBlockH = lines.length * lineH;
+  const firstLineBaseline = y + (height - textBlockH) / 2 + 2.55;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...COLORS.inkPrimary);
+  lines.forEach((line, idx) => {
+    doc.text(line, LIST_COL.activityX, firstLineBaseline + idx * lineH);
+  });
+
+  // Valores monetários em Reais (R$) centralizados verticalmente na linha
+  const midY = y + height / 2 + 1.05;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.inkSecondary);
+  doc.text(row.valorUnitarioFormatado, LIST_COL.unitRightX, midY, { align: 'right' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.7);
+  doc.setTextColor(...COLORS.evergreenCard);
+  doc.text(row.valorTotalFormatado, LIST_COL.totalRightX, midY, { align: 'right' });
+
+  return y + height;
+}
+
+function drawDaySubtotalRow(
+  doc: jsPDF,
+  block: PdfDayBlock,
+  y: number
+): number {
+  const h = 6.6;
+  doc.setFillColor(...COLORS.surfaceDaySubtotal);
+  doc.rect(MARGIN_X, y, CONTENT_W, h, 'F');
+
+  // Filete verde sutil na esquerda para continuidade visual do bloco
+  doc.setFillColor(...COLORS.limeAccent);
+  doc.rect(MARGIN_X, y, 1.6, h, 'F');
+
+  doc.setDrawColor(...COLORS.borderBlock);
+  doc.setLineWidth(0.24);
+  doc.line(MARGIN_X, y, MARGIN_X + CONTENT_W, y);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.3);
+  doc.setTextColor(...COLORS.inkSecondary);
+  doc.text(
+    `Total do dia ${block.dateFormatted}`,
+    LIST_COL.unitRightX,
+    y + 4.4,
+    { align: 'right' }
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(...COLORS.evergreenCard);
+  doc.text(block.valorTotalDiaFormatado, LIST_COL.totalRightX, y + 4.45, {
+    align: 'right',
+  });
+
+  return y + h;
+}
+
+function drawBlockOuterBorder(doc: jsPDF, topY: number, bottomY: number): void {
+  if (bottomY <= topY) return;
+  doc.setDrawColor(...COLORS.borderBlock);
+  doc.setLineWidth(0.28);
+  doc.rect(MARGIN_X, topY, CONTENT_W, bottomY - topY, 'S');
+}
+
+function drawGrandTotalBar(doc: jsPDF, data: PdfReportData, y: number): number {
+  const h = 8.8;
+  doc.setFillColor(...COLORS.surfaceTotal);
+  doc.rect(MARGIN_X, y, CONTENT_W, h, 'F');
+
+  doc.setDrawColor(...COLORS.forestPrimary);
+  doc.setLineWidth(0.55);
+  doc.line(MARGIN_X, y, MARGIN_X + CONTENT_W, y);
+  doc.setLineWidth(0.35);
+  doc.line(MARGIN_X, y + h, MARGIN_X + CONTENT_W, y + h);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.6);
+  doc.setTextColor(...COLORS.evergreenCard);
+  doc.text('TOTAL GERAL', MARGIN_X + 3.8, y + 5.7);
+
+  const countLabel = `${sanitizePdfText(formatNumberBR(data.totalAtividades, 0))} ${
+    data.totalAtividades === 1 ? 'atividade consolidada' : 'atividades consolidadas'
+  }`;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.inkSecondary);
+  doc.text(countLabel, MARGIN_X + CONTENT_W * 0.5, y + 5.6, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(...COLORS.evergreenCard);
+  doc.text(formatBRLPdf(data.producaoTotal), LIST_COL.totalRightX, y + 5.75, {
+    align: 'right',
+  });
+
+  return y + h;
+}
+
+function drawDayBlockListing(
   doc: jsPDF,
   data: PdfReportData,
-  x: number,
-  y: number,
-  w: number,
-  h: number
+  startY: number
 ): void {
-  drawCardFrame(doc, x, y, w, h);
+  const showDailySubtotal = data.dayBlocks.length > 1;
+  let cursorY = startY;
 
-  const padX = 4.8;
-  const schedule = data.dailySchedule;
-  const isSingleDay = schedule.length === 1;
+  const openContinuationPage = (): void => {
+    doc.addPage('a4', 'portrait');
+    doc.setFillColor(...COLORS.white);
+    doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
+    drawContinuationHeader(doc, data);
+    cursorY = drawListingColumnHeader(doc, 16.5);
+  };
 
+  // Título da seção de listagem resumida
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.4);
   doc.setTextColor(...COLORS.inkPrimary);
-  doc.text(
-    isSingleDay
-      ? 'Distribuição das Atividades Realizadas no Dia'
-      : 'Escalonamento e Distribuição das Atividades ao Longo dos Dias',
-    x + padX,
-    y + 6.5
-  );
+  doc.text('Listagem Resumida de Atividades', MARGIN_X, cursorY);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.9);
+  doc.setFontSize(6.8);
   doc.setTextColor(...COLORS.inkMuted);
   doc.text(
-    isSingleDay
-      ? 'Volume de lançamentos por equipe e composição financeira das principais atividades'
-      : 'Quantidade diária de atividades realizadas, segmentada por encarregado',
-    x + padX,
-    y + 10.4
+    'Base tarifária oficial Preço 1,50% · Valores em Reais (R$)',
+    PAGE_W - MARGIN_X,
+    cursorY,
+    { align: 'right' }
   );
 
-  // Legenda inline à direita (prioriza encarregados líderes em ordem e cabe sem cortes)
-  if (!isSingleDay && data.scheduleLegend.length > 0) {
-    const legendY = y + 6.5;
-    let rightLimit = x + w - padX;
+  cursorY += 2.6;
+  cursorY = drawListingColumnHeader(doc, cursorY);
 
-    // Item de média à extrema direita
-    if (data.mediaAtividadesPorDia > 0) {
-      const avgLegendText = `Média: ${sanitizePdfText(formatNumberBR(data.mediaAtividadesPorDia, 1))}/dia`;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.6);
-      doc.setTextColor(...COLORS.inkSecondary);
-      const avgW = doc.getTextWidth(avgLegendText);
-      doc.text(avgLegendText, rightLimit, legendY, { align: 'right' });
-      rightLimit -= avgW + 1.8;
+  for (let bIdx = 0; bIdx < data.dayBlocks.length; bIdx++) {
+    const block = data.dayBlocks[bIdx];
+    const hasSubGroups = block.singleHeader === null;
 
-      doc.setDrawColor(...COLORS.inkSecondary);
-      doc.setLineWidth(0.35);
-      setDashedLine(doc, [1.2, 1.0]);
-      doc.line(rightLimit - 4.8, legendY - 0.8, rightLimit, legendY - 0.8);
-      setDashedLine(doc, []);
-      rightLimit -= 8.8;
-    }
+    // Pré-mede todas as linhas do bloco para decisões limpas de quebra de página
+    const measuredSubGroups = block.subGroups.map((sg) => ({
+      subGroup: sg,
+      rows: sg.items.map((row) => ({
+        row,
+        measured: measureActivityRow(doc, row),
+      })),
+    }));
 
-    // Seleciona itens na ordem de relevância (do líder ao último) garantindo que caibam
-    const maxLegendSpan = rightLimit - (x + 114);
-    const maxLabelWidth = data.scheduleLegend.length > 4 ? 21 : 28;
-    const fittedItems: Array<{ label: string; color: RgbColor; itemW: number }> = [];
-    let usedW = 0;
+    const headerH = 7.0;
+    const subtotalH = showDailySubtotal ? 6.6 : 0;
+    const firstSubH = hasSubGroups ? 5.4 : 0;
+    const firstRowH = measuredSubGroups[0]?.rows[0]?.measured.height ?? 6.2;
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    for (const item of data.scheduleLegend) {
-      const label = truncateToWidth(doc, item.nome, maxLabelWidth);
-      const tw = doc.getTextWidth(label);
-      const itemW = 3.4 + tw;
-      const gapBefore = fittedItems.length > 0 ? 4.2 : 0;
-      if (usedW + gapBefore + itemW > maxLegendSpan) break;
-      fittedItems.push({ label, color: item.color, itemW });
-      usedW += gapBefore + itemW;
-    }
-
-    let cursorX = rightLimit - usedW;
-    fittedItems.forEach((entry, idx) => {
-      if (idx > 0) cursorX += 4.2;
-      doc.setFillColor(...entry.color);
-      doc.roundedRect(cursorX, legendY - 2.0, 2.2, 2.2, 0.5, 0.5, 'F');
-      doc.setTextColor(...COLORS.inkPrimary);
-      doc.text(entry.label, cursorX + 3.4, legendY);
-      cursorX += entry.itemW;
-    });
-  }
-
-  if (schedule.length === 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text('Nenhuma atividade distribuída no período selecionado.', x + w / 2, y + h / 2 + 2, {
-      align: 'center',
-    });
-    return;
-  }
-
-  // Modo especial limpo para relatório de 1 único dia (ex.: exportação de RDO individual)
-  if (isSingleDay) {
-    const day = schedule[0];
-    const leftW = 84;
-    const divX = x + leftW;
-
-    // Esquerda: barra empilhada do dia + resumo numérico
-    const plotX = x + 14;
-    const plotRight = divX - 8;
-    const plotW = plotRight - plotX;
-    const plotTop = y + 17;
-    const plotBottom = y + h - 10;
-    const plotH = plotBottom - plotTop;
-    const niceMax = computeNiceAxisMax(day.totalAtividades, true);
-
-    for (let i = 0; i <= 4; i++) {
-      const ratio = i / 4;
-      const gy = plotBottom - ratio * plotH;
-      doc.setDrawColor(...(i === 0 ? COLORS.axisLine : COLORS.gridLine));
-      doc.setLineWidth(i === 0 ? 0.3 : 0.2);
-      if (i > 0) setDashedLine(doc, [1.2, 1.2]);
-      else setDashedLine(doc, []);
-      doc.line(plotX, gy, plotRight, gy);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.4);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(String(Math.round(niceMax * ratio)), plotX - 2, gy + 1.1, { align: 'right' });
-    }
-    setDashedLine(doc, []);
-
-    const barW = 20;
-    const cx = plotX + plotW / 2;
-    let stackY = plotBottom;
-    day.segments.forEach((seg) => {
-      const segH = (seg.count / niceMax) * plotH;
-      doc.setFillColor(...seg.color);
-      doc.rect(cx - barW / 2, stackY - segH, barW, segH, 'F');
-      stackY -= segH;
-    });
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(...COLORS.evergreenCard);
-    doc.text(`${day.totalAtividades} ativ.`, cx, Math.max(plotTop - 1, stackY - 2), {
-      align: 'center',
-    });
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(...COLORS.inkPrimary);
-    doc.text(day.label, cx, plotBottom + 4.5, { align: 'center' });
-
-    // Divisor vertical
-    doc.setDrawColor(...COLORS.dividerLight);
-    doc.setLineWidth(0.25);
-    doc.line(divX, y + 15, divX, y + h - 5);
-
-    // Direita: Composição das atividades no dia (Top 5 por valor)
-    const rightX = divX + 6;
-    const rightInnerW = x + w - padX - rightX;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
-    doc.setTextColor(...COLORS.inkSecondary);
-    doc.text('PRINCIPAIS ATIVIDADES DO DIA (VALOR R$)', rightX, y + 16.5);
-
-    const acts = data.topActivities.slice(0, 5);
-    const maxActVal = Math.max(...acts.map((a) => a.valorTotal), 1);
-    const rowPitch = Math.min(8.4, (h - 23) / Math.max(acts.length, 1));
-
-    acts.forEach((act, idx) => {
-      const ry = y + 20.5 + idx * rowPitch;
-      const valStr = `${formatBRLPdf(act.valorTotal)} (${sanitizePdfText(formatNumberBR(act.sharePct, 1))}%)`;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.2);
-      const vw = doc.getTextWidth(valStr);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...COLORS.inkPrimary);
-      doc.text(truncateToWidth(doc, act.nome, rightInnerW - vw - 5), rightX, ry + 2);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...COLORS.evergreenCard);
-      doc.text(valStr, rightX + rightInnerW, ry + 2, { align: 'right' });
-
-      const bY = ry + 3.2;
-      doc.setFillColor(...COLORS.trackBg);
-      doc.roundedRect(rightX, bY, rightInnerW, 2.2, 1, 1, 'F');
-      doc.setFillColor(...(idx === 0 ? COLORS.forestPrimary : COLORS.forestMid));
-      doc.roundedRect(
-        rightX,
-        bY,
-        Math.max(2, (act.valorTotal / maxActVal) * rightInnerW),
-        2.2,
-        1,
-        1,
-        'F'
+    const fullBlockH =
+      headerH +
+      subtotalH +
+      measuredSubGroups.reduce(
+        (acc, msg) =>
+          acc +
+          (hasSubGroups ? 5.4 : 0) +
+          msg.rows.reduce((rAcc, r) => rAcc + r.measured.height, 0),
+        0
       );
-    });
-    return;
-  }
 
-  // Modo Multi-Dia: Gráfico de Colunas Empilhadas ao Longo dos Dias
-  const plotX = x + 13.5;
-  const plotRight = x + w - 6;
-  const plotW = plotRight - plotX;
-  const plotTop = y + 16;
-  const plotBottom = y + h - 12;
-  const plotH = plotBottom - plotTop;
-
-  const maxDaily = Math.max(...schedule.map((d) => d.totalAtividades), 1);
-  const niceMax = computeNiceAxisMax(maxDaily, true);
-
-  // Linhas de grade horizontais (inteiros)
-  const steps = 4;
-  for (let i = 0; i <= steps; i++) {
-    const ratio = i / steps;
-    const gy = plotBottom - ratio * plotH;
-    const tickVal = Math.round(niceMax * ratio);
-
-    doc.setDrawColor(...(i === 0 ? COLORS.axisLine : COLORS.gridLine));
-    doc.setLineWidth(i === 0 ? 0.3 : 0.2);
-    if (i > 0) setDashedLine(doc, [1.2, 1.2]);
-    else setDashedLine(doc, []);
-    doc.line(plotX, gy, plotRight, gy);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text(String(tickVal), plotX - 2.2, gy + 1.1, { align: 'right' });
-  }
-  setDashedLine(doc, []);
-
-  const n = schedule.length;
-  const slotW = plotW / n;
-  const barW = Math.min(18, Math.max(3.0, slotW * 0.54));
-  const xTickStep = n <= 18 ? 1 : Math.ceil(n / 16);
-  const showCounts = slotW >= 6.5;
-
-  let peakIdx = 0;
-  for (let i = 1; i < n; i++) {
-    if (schedule[i].totalAtividades > schedule[peakIdx].totalAtividades) {
-      peakIdx = i;
+    // Evita deixar cabeçalho do dia órfão e mantém blocos compactos inteiros juntos
+    const minStartH = headerH + firstSubH + firstRowH + 2;
+    const keepWholeBlock = fullBlockH <= 72 && cursorY + fullBlockH > SAFE_BOTTOM_Y;
+    if (cursorY + minStartH > SAFE_BOTTOM_Y || keepWholeBlock) {
+      openContinuationPage();
     }
-  }
 
-  for (let i = 0; i < n; i++) {
-    const day = schedule[i];
-    const cx = plotX + i * slotW + slotW / 2;
-    const bx = cx - barW / 2;
-    let stackY = plotBottom;
+    let blockSegmentTopY = cursorY;
+    cursorY = drawDayBlockHeader(doc, block, cursorY, false);
 
-    day.segments.forEach((seg, segIdx) => {
-      const segH = (seg.count / niceMax) * plotH;
-      if (segH <= 0) return;
-      const topY = stackY - segH;
-      doc.setFillColor(...seg.color);
-      const isTopSegment = segIdx === day.segments.length - 1;
-      if (isTopSegment && segH > 1.8) {
-        const r = Math.min(1.3, barW / 3, segH / 2);
-        doc.roundedRect(bx, topY, barW, segH, r, r, 'F');
-        doc.rect(bx, stackY - Math.min(r, segH), barW, Math.min(r, segH), 'F');
-      } else {
-        doc.rect(bx, topY, barW, segH, 'F');
+    let rowVisualIndex = 0;
+
+    for (const { subGroup, rows } of measuredSubGroups) {
+      if (hasSubGroups) {
+        const subNeeded = 5.4 + (rows[0]?.measured.height ?? 6.2);
+        if (cursorY + subNeeded > SAFE_BOTTOM_Y) {
+          drawBlockOuterBorder(doc, blockSegmentTopY, cursorY);
+          openContinuationPage();
+          blockSegmentTopY = cursorY;
+          cursorY = drawDayBlockHeader(doc, block, cursorY, true);
+        }
+        cursorY = drawSubGroupBanner(doc, subGroup, cursorY);
       }
-      // Filete branco sutil separando segmentos empilhados
-      if (segIdx > 0) {
-        doc.setDrawColor(...COLORS.white);
-        doc.setLineWidth(0.25);
-        doc.line(bx, stackY, bx + barW, stackY);
+
+      for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+        const { row, measured } = rows[rIdx];
+        const isLastRowInBlock =
+          subGroup === block.subGroups[block.subGroups.length - 1] &&
+          rIdx === rows.length - 1;
+        const neededH = measured.height + (isLastRowInBlock ? subtotalH : 0);
+
+        if (cursorY + neededH > SAFE_BOTTOM_Y) {
+          drawBlockOuterBorder(doc, blockSegmentTopY, cursorY);
+          openContinuationPage();
+          blockSegmentTopY = cursorY;
+          cursorY = drawDayBlockHeader(doc, block, cursorY, true);
+          if (hasSubGroups) {
+            cursorY = drawSubGroupBanner(doc, subGroup, cursorY);
+          }
+        }
+
+        cursorY = drawActivityRow(
+          doc,
+          row,
+          measured,
+          cursorY,
+          rowVisualIndex % 2 === 1
+        );
+        rowVisualIndex += 1;
       }
-      stackY = topY;
-    });
-
-    // Quantidade total de atividades no topo da barra
-    if (day.totalAtividades > 0 && (showCounts || i === peakIdx)) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.6);
-      doc.setTextColor(...(i === peakIdx ? COLORS.evergreenCard : COLORS.inkPrimary));
-      doc.text(String(day.totalAtividades), cx, Math.max(plotTop - 1, stackY - 1.5), {
-        align: 'center',
-      });
     }
 
-    // Data no eixo X
-    if (i % xTickStep === 0 || i === n - 1) {
-      doc.setFont('helvetica', i === peakIdx ? 'bold' : 'normal');
-      doc.setFontSize(6.6);
-      doc.setTextColor(...(i === peakIdx ? COLORS.inkPrimary : COLORS.inkSecondary));
-      doc.text(day.label, cx, plotBottom + 4.3, { align: 'center' });
+    if (showDailySubtotal) {
+      if (cursorY + subtotalH > SAFE_BOTTOM_Y) {
+        drawBlockOuterBorder(doc, blockSegmentTopY, cursorY);
+        openContinuationPage();
+        blockSegmentTopY = cursorY;
+        cursorY = drawDayBlockHeader(doc, block, cursorY, true);
+      }
+      cursorY = drawDaySubtotalRow(doc, block, cursorY);
     }
+
+    drawBlockOuterBorder(doc, blockSegmentTopY, cursorY);
+    cursorY += 3.0;
   }
 
-  // Linha horizontal tracejada de média de atividades/dia
-  if (data.mediaAtividadesPorDia > 0 && data.mediaAtividadesPorDia <= niceMax) {
-    const avgY = plotBottom - (data.mediaAtividadesPorDia / niceMax) * plotH;
-    doc.setDrawColor(...COLORS.inkSecondary);
-    doc.setLineWidth(0.35);
-    setDashedLine(doc, [1.8, 1.4]);
-    doc.line(plotX, avgY, plotRight, avgY);
-    setDashedLine(doc, []);
+  // Barra final consolidada de TOTAL GERAL
+  if (cursorY + 9.5 > SAFE_BOTTOM_Y) {
+    openContinuationPage();
   }
-
-  // Rodapé analítico discreto do card
-  if (data.peakActivityDay) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.7);
-    doc.setTextColor(...COLORS.inkMuted);
-    const caption = `Maior volume diário: ${data.peakActivityDay.label} (${data.peakActivityDay.totalAtividades} atividades)  ·  Total consolidado: ${formatNumberBR(data.totalAtividades, 0)} atividades em ${data.diasProdutivos} dia(s) produtivo(s)`;
-    doc.text(sanitizePdfText(caption), x + padX, y + h - 2.6);
-  }
+  drawGrandTotalBar(doc, data, cursorY + 0.6);
 }
 
 function drawEmptyStateCard(doc: jsPDF, y: number): void {
-  const h = 128;
+  const h = 88;
   drawCardFrame(doc, MARGIN_X, y, CONTENT_W, h, COLORS.white, COLORS.borderLight);
 
   doc.setFillColor(...COLORS.surfaceSubtle);
-  doc.roundedRect(MARGIN_X + 68, y + 40, CONTENT_W - 136, 46, 3, 3, 'F');
+  doc.roundedRect(MARGIN_X + 26, y + 22, CONTENT_W - 52, 42, 2.5, 2.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
+  doc.setFontSize(10.5);
   doc.setTextColor(...COLORS.inkPrimary);
-  doc.text('Nenhuma atividade registrada no período filtrado', PAGE_W / 2, y + 58, {
+  doc.text('Nenhuma atividade registrada no período filtrado', PAGE_W / 2, y + 39, {
     align: 'center',
   });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.0);
   doc.setTextColor(...COLORS.inkSecondary);
   doc.text(
-    'Ajuste o intervalo de datas ou os filtros de encarregado, frente, fazenda e status para gerar as análises visuais e a tabela resumida.',
+    'Ajuste o intervalo de datas ou os filtros de encarregado, frente, fazenda e status para gerar as análises visuais e a listagem por dia.',
     PAGE_W / 2,
-    y + 66,
-    { align: 'center', maxWidth: 120 }
+    y + 47,
+    { align: 'center', maxWidth: 112 }
   );
 }
 
-function drawPageFooters(doc: jsPDF): void {
-  const totalPages = doc.getNumberOfPages();
-  for (let page = 1; page <= totalPages; page++) {
-    doc.setPage(page);
-    doc.setDrawColor(...COLORS.borderLight);
-    doc.setLineWidth(0.22);
-    doc.line(MARGIN_X, PAGE_H - 10.5, PAGE_W - MARGIN_X, PAGE_H - 10.5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.9);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text(
-      'Casagrande Transportes e Locações · Contrato Arauco (Proposta 11.136 Rev 006) · Valores em Reais (R$) — Preço 1,50%',
-      MARGIN_X,
-      PAGE_H - 6.2
-    );
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(...COLORS.inkSecondary);
-    doc.text(`Página ${page} de ${totalPages}`, PAGE_W - MARGIN_X, PAGE_H - 6.2, {
-      align: 'right',
-    });
-  }
-}
-
-/**
- * Constrói o documento jsPDF completo do Relatório Executivo de RDO.
- * - Página 1: Cabeçalho Institucional + 4 Cards KPI + 3 Análises Visuais Vetoriais
- * - Página 2+: Tabela de Atividades no Formato Resumido (estritamente 6 colunas) + Total Geral
- */
+// ============================================================================
+// Construtor Principal do Documento PDF (A4 Retrato)
+// ============================================================================
 export async function buildRdoPdfDocument(
   rdos: AdminRdoDetail[],
   metrics: AdminDashboardMetrics,
@@ -1516,10 +1352,7 @@ export async function buildRdoPdfDocument(
   customTitle?: string,
   options?: PdfExportOptions
 ): Promise<jsPDF> {
-  const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ]);
+  const { default: JsPDF } = await import('jspdf');
 
   const data = buildPdfReportData(
     rdos,
@@ -1535,7 +1368,7 @@ export async function buildRdoPdfDocument(
       : await resolveBrowserLogoDataUrl();
 
   const doc = new JsPDF({
-    orientation: 'landscape',
+    orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
     compress: true,
@@ -1551,171 +1384,39 @@ export async function buildRdoPdfDocument(
     })
   );
 
-  // =========================================================================
-  // PÁGINA 1 — VISÃO EXECUTIVA (CABEÇALHO + KPIs + GRÁFICOS)
-  // =========================================================================
+  // Fundo limpo da página 1
   doc.setFillColor(...COLORS.surfacePage);
   doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
 
+  // 1. Cabeçalho institucional
   drawExecutiveHeader(doc, data, logoDataUrl, emittedAt);
-  drawKpiCards(doc, data, 26.2);
 
-  if (data.tableRows.length === 0) {
-    drawEmptyStateCard(doc, 59);
+  // 2. KPIs no topo (2 cards: Período Filtrado + Valor Total)
+  const afterKpisY = drawKpiCards(doc, data, 24.5);
+
+  if (data.dayBlocks.length === 0) {
+    drawEmptyStateCard(doc, afterKpisY + 5);
   } else {
-    // Linha superior de análises: Evolução do Faturamento (esq) + Encarregados (dir)
-    const row1Y = 58.2;
-    const row1H = 66.5;
-    const gap = 4;
-    const leftChartW = 163;
-    const rightChartW = CONTENT_W - leftChartW - gap; // 106mm
+    // 3. Análises visuais lado a lado (Evolução Diária + Desempenho por Encarregado)
+    const chartsY = afterKpisY + 4.2;
+    const chartsH = data.foremanComparison.length >= 5 ? 60 : 52;
+    const gap = 3.8;
+    const leftChartW = 109;
+    const rightChartW = CONTENT_W - leftChartW - gap; // 75.2mm
 
-    drawRevenueEvolutionChart(doc, data, MARGIN_X, row1Y, leftChartW, row1H);
+    drawRevenueEvolutionChart(doc, data, MARGIN_X, chartsY, leftChartW, chartsH);
     drawForemanComparisonChart(
       doc,
       data,
       MARGIN_X + leftChartW + gap,
-      row1Y,
+      chartsY,
       rightChartW,
-      row1H
+      chartsH
     );
 
-    // Linha inferior de análise: Escalonamento/Distribuição de Atividades por Dia
-    const row2Y = 128.7;
-    const row2H = 66.5;
-    drawDailyActivityScheduleChart(doc, data, MARGIN_X, row2Y, CONTENT_W, row2H);
-
-    // =======================================================================
-    // PÁGINA 2+ — TABELA DE ATIVIDADES (FORMATO RESUMIDO — 6 COLUNAS)
-    // =======================================================================
-    doc.addPage('a4', 'landscape');
-    doc.setFillColor(...COLORS.white);
-    doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
-
-    drawContinuationHeader(doc, data);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.2);
-    doc.setTextColor(...COLORS.inkPrimary);
-    doc.text('Listagem Resumida de Atividades', MARGIN_X, 20.6);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text(
-      'Base tarifária oficial Preço 1,50% · Valores monetários em Reais (R$)',
-      PAGE_W - MARGIN_X,
-      20.6,
-      { align: 'right' }
-    );
-
-    const bodyRows = data.tableRows.map((row) => [
-      row.data,
-      row.encarregado,
-      row.fazenda,
-      row.atividade,
-      row.valorUnitarioFormatado,
-      row.valorTotalFormatado,
-    ]);
-
-    const footRows = [
-      [
-        { content: 'TOTAL GERAL', colSpan: 2, styles: { halign: 'left' as const } },
-        '',
-        `${sanitizePdfText(formatNumberBR(data.totalAtividades, 0))} ${
-          data.totalAtividades === 1 ? 'atividade consolidada' : 'atividades consolidadas'
-        }`,
-        '',
-        formatBRLPdf(data.producaoTotal),
-      ],
-    ];
-
-    autoTable(doc, {
-      startY: 22.8,
-      margin: { top: 19.5, right: MARGIN_X, bottom: 15.5, left: MARGIN_X },
-      tableWidth: CONTENT_W,
-      theme: 'plain',
-      showHead: 'everyPage',
-      showFoot: 'lastPage',
-      rowPageBreak: 'avoid',
-      head: [
-        [
-          'Data',
-          'Encarregado',
-          'Fazenda',
-          'Atividade',
-          'Valor Unitário',
-          'Valor Total',
-        ],
-      ],
-      body: bodyRows,
-      foot: footRows,
-      styles: {
-        font: 'helvetica',
-        fontSize: 8.1,
-        cellPadding: { top: 2.5, right: 2.8, bottom: 2.5, left: 2.8 },
-        textColor: COLORS.inkPrimary,
-        lineColor: COLORS.dividerLight,
-        lineWidth: { bottom: 0.22 },
-        valign: 'middle',
-        overflow: 'linebreak',
-      },
-      headStyles: {
-        fillColor: COLORS.forestPrimary,
-        textColor: COLORS.white,
-        fontStyle: 'bold',
-        fontSize: 8.3,
-        cellPadding: { top: 3.1, right: 2.8, bottom: 3.1, left: 2.8 },
-        lineWidth: 0,
-      },
-      alternateRowStyles: {
-        fillColor: COLORS.surfaceSubtle,
-      },
-      footStyles: {
-        fillColor: COLORS.surfaceTotal,
-        textColor: COLORS.evergreenCard,
-        fontStyle: 'bold',
-        fontSize: 8.6,
-        cellPadding: { top: 3.2, right: 2.8, bottom: 3.2, left: 2.8 },
-        lineColor: COLORS.forestPrimary,
-        lineWidth: { top: 0.55, bottom: 0.35 },
-      },
-      columnStyles: {
-        0: { cellWidth: 24, halign: 'center' },
-        1: { cellWidth: 40, halign: 'left' },
-        2: { cellWidth: 42, halign: 'left' },
-        3: { cellWidth: 105, halign: 'left' },
-        4: { cellWidth: 30, halign: 'right' },
-        5: {
-          cellWidth: 32,
-          halign: 'right',
-          fontStyle: 'bold',
-          textColor: COLORS.evergreenCard,
-        },
-      },
-      didParseCell: (hookData) => {
-        // Alinha cabeçalho das colunas numéricas à direita e Data ao centro
-        if (hookData.section === 'head') {
-          if (hookData.column.index === 0) hookData.cell.styles.halign = 'center';
-          if (hookData.column.index === 4 || hookData.column.index === 5) {
-            hookData.cell.styles.halign = 'right';
-          }
-        }
-        if (hookData.section === 'foot') {
-          if (hookData.column.index === 0) hookData.cell.styles.halign = 'left';
-          if (hookData.column.index === 3) {
-            hookData.cell.styles.fontStyle = 'normal';
-            hookData.cell.styles.textColor = COLORS.inkSecondary;
-          }
-          if (hookData.column.index === 5) hookData.cell.styles.halign = 'right';
-        }
-      },
-      didDrawPage: (hookData) => {
-        if (hookData.pageNumber > 1) {
-          drawContinuationHeader(doc, data);
-        }
-      },
-    });
+    // 4. Listagem resumida por blocos de dia (prioriza caber na Página 1 e pagina se necessário)
+    const listingStartY = chartsY + chartsH + 6.5;
+    drawDayBlockListing(doc, data, listingStartY);
   }
 
   // Rodapé institucional e paginação em todas as páginas
