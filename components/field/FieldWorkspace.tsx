@@ -10,6 +10,7 @@ import {
   ClipboardPlus,
   Clock,
   CloudOff,
+  Edit3,
   History,
   Lock,
   LogOut,
@@ -88,6 +89,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
   const [draftItems, setDraftItems] = useState<DraftCartItem[]>([]);
   const [headerExpanded, setHeaderExpanded] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [editingDraftItem, setEditingDraftItem] = useState<DraftCartItem | null>(null);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [expandedRdoId, setExpandedRdoId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -334,11 +336,27 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
     );
   }, [auxiliaries, allowedEquipmentIds]);
 
+  function handleOpenNewActivityModal() {
+    setEditingDraftItem(null);
+    setShowActivityModal(true);
+  }
+
+  function handleStartEditDraftItem(item: DraftCartItem) {
+    setEditingDraftItem(item);
+    setShowActivityModal(true);
+  }
+
+  function handleCloseActivityModal() {
+    setShowActivityModal(false);
+    setEditingDraftItem(null);
+  }
+
   function handleAddDraftItems(newItems: DraftCartItem[]) {
     updateDraftItems([...draftItems, ...newItems]);
     if (isValidIsoDate(header.data_rdo)) {
       saveFieldDraftDate(user.id, header.data_rdo, todayIso());
     }
+    setEditingDraftItem(null);
     setShowActivityModal(false);
     onToast({
       type: 'success',
@@ -350,7 +368,28 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
     });
   }
 
+  function handleUpdateDraftItem(updatedItem: DraftCartItem) {
+    updateDraftItems(
+      draftItems.map((item) =>
+        item.local_id === updatedItem.local_id ? updatedItem : item
+      )
+    );
+    if (isValidIsoDate(header.data_rdo)) {
+      saveFieldDraftDate(user.id, header.data_rdo, todayIso());
+    }
+    setEditingDraftItem(null);
+    setShowActivityModal(false);
+    onToast({
+      type: 'success',
+      title: 'Atividade atualizada no RDO',
+      description: 'Alteração salva automaticamente no rascunho do aparelho.',
+    });
+  }
+
   function handleRemoveDraftItem(localId: string) {
+    if (editingDraftItem?.local_id === localId) {
+      setEditingDraftItem(null);
+    }
     updateDraftItems(draftItems.filter((c) => c.local_id !== localId));
   }
 
@@ -371,6 +410,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       if (!isOnline) {
         enqueueOfflineRdo(user, header, draftItems);
         setDraftItems([]);
+        setEditingDraftItem(null);
         setShowConfirmSubmit(false);
         await refreshData();
         onToast({
@@ -385,6 +425,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
 
       await submitFieldRdoOnline(user, header, draftItems);
       setDraftItems([]);
+      setEditingDraftItem(null);
       setShowConfirmSubmit(false);
       await refreshData();
       onToast({
@@ -687,7 +728,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
 
                 <button
                   type="button"
-                  onClick={() => setShowActivityModal(true)}
+                  onClick={handleOpenNewActivityModal}
                   className="min-h-[52px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#08663a] px-5 text-sm font-semibold text-white hover:bg-[#06522e] active:scale-[0.99] transition-all whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="h-5 w-5" />
@@ -755,14 +796,26 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDraftItem(item.local_id)}
-                            aria-label={`Remover ${act?.nome_amigavel || 'atividade'} do RDO`}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl text-[#b91c1c] hover:bg-[#fef2f2] transition-colors shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="h-5 w-5" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditDraftItem(item)}
+                              title="Editar atividade"
+                              aria-label={`Editar ${act?.nome_amigavel || 'atividade'} do RDO`}
+                              className="flex h-11 w-11 items-center justify-center rounded-xl text-[#08663a] hover:bg-[#edf5f0] transition-colors cursor-pointer"
+                            >
+                              <Edit3 className="h-5 w-5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDraftItem(item.local_id)}
+                              title="Remover atividade"
+                              aria-label={`Remover ${act?.nome_amigavel || 'atividade'} do RDO`}
+                              className="flex h-11 w-11 items-center justify-center rounded-xl text-[#b91c1c] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-5 w-5" />
+                            </button>
+                          </div>
                         </motion.div>
                       );
                     })}
@@ -961,14 +1014,17 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
         </button>
       </nav>
 
-      {/* Modal de Adição de Atividade */}
+      {/* Modal de Adição / Edição de Atividade no Rascunho */}
       <AnimatePresence>
         {showActivityModal && (
           <ActivityFormModal
+            key={editingDraftItem ? `edit-${editingDraftItem.local_id}` : 'new-activity'}
             activities={activities}
             equipamentos={equipamentos}
-            onClose={() => setShowActivityModal(false)}
+            editingItem={editingDraftItem}
+            onClose={handleCloseActivityModal}
             onAddItems={handleAddDraftItems}
+            onUpdateItem={handleUpdateDraftItem}
           />
         )}
       </AnimatePresence>

@@ -32,8 +32,10 @@ import type { AuxiliaryRecord, DraftCartItem, FieldActivity } from '@/lib/types'
 interface ActivityFormModalProps {
   activities: FieldActivity[]; // Estritamente FieldActivity (sem preco_1_50)
   equipamentos: AuxiliaryRecord[];
+  editingItem?: DraftCartItem | null;
   onClose: () => void;
   onAddItems: (items: DraftCartItem[]) => void;
+  onUpdateItem?: (item: DraftCartItem) => void;
 }
 
 interface BatchLine {
@@ -58,30 +60,70 @@ function makeLocalId(): string {
 export function ActivityFormModal({
   activities,
   equipamentos,
+  editingItem = null,
   onClose,
   onAddItems,
+  onUpdateItem,
 }: ActivityFormModalProps) {
+  const isEditing = Boolean(editingItem);
+  const initialActivity = editingItem
+    ? activities.find((a) => a.id === editingItem.atividade_id) ?? null
+    : null;
+
   const [search, setSearch] = useState('');
-  const [selectedActivity, setSelectedActivity] = useState<FieldActivity | null>(null);
+  const [selectedActivity, setSelectedActivity] = useState<FieldActivity | null>(initialActivity);
 
   // Campos dinâmicos
-  const [comprimento, setComprimento] = useState('');
-  const [largura, setLargura] = useState('');
-  const [espessura, setEspessura] = useState('');
-  const [fator, setFator] = useState('1');
-  const [horimetroInicial, setHorimetroInicial] = useState('');
-  const [horimetroFinal, setHorimetroFinal] = useState('');
-  const [quantidadeDireta, setQuantidadeDireta] = useState('');
-  const [elevacaoLeito, setElevacaoLeito] = useState<ElevacaoLeitoOption['key']>('10cm');
-  const [dmtFaixa, setDmtFaixa] = useState('');
-  const [equipamentoTexto, setEquipamentoTexto] = useState('');
+  const [comprimento, setComprimento] = useState(
+    editingItem?.comprimento != null ? String(editingItem.comprimento) : ''
+  );
+  const [largura, setLargura] = useState(
+    editingItem?.largura != null ? String(editingItem.largura) : ''
+  );
+  const [espessura, setEspessura] = useState(
+    initialActivity?.tipo_calculo === 'volume' && editingItem?.espessura_fator != null
+      ? String(editingItem.espessura_fator)
+      : ''
+  );
+  const [fator, setFator] = useState(
+    initialActivity?.tipo_calculo === 'area' && editingItem?.espessura_fator != null
+      ? String(editingItem.espessura_fator)
+      : '1'
+  );
+  const [horimetroInicial, setHorimetroInicial] = useState(
+    editingItem?.horimetro_inicial != null ? String(editingItem.horimetro_inicial) : ''
+  );
+  const [horimetroFinal, setHorimetroFinal] = useState(
+    editingItem?.horimetro_final != null ? String(editingItem.horimetro_final) : ''
+  );
+  const [quantidadeDireta, setQuantidadeDireta] = useState(
+    initialActivity?.tipo_calculo === 'direct' && editingItem
+      ? String(editingItem.quantidade_calculada)
+      : ''
+  );
+  const [elevacaoLeito, setElevacaoLeito] = useState<ElevacaoLeitoOption['key']>(
+    extractElevacaoLeitoKey(initialActivity?.grupo_dmt) ?? '10cm'
+  );
+  const [dmtFaixa, setDmtFaixa] = useState(
+    editingItem?.dmt || initialActivity?.dmt_faixa || ''
+  );
+  const [equipamentoTexto, setEquipamentoTexto] = useState(editingItem?.equipamentos ?? '');
   const [equipSearch, setEquipSearch] = useState('');
-  const [talhao, setTalhao] = useState('');
-  const [trecho, setTrecho] = useState('');
-  const [observacao, setObservacao] = useState('');
-  const [batchLines, setBatchLines] = useState<BatchLine[]>([
-    { id: 'row-1', quantidade: '1', talhao: '', trecho: '' },
-  ]);
+  const [talhao, setTalhao] = useState(editingItem?.talhao ?? '');
+  const [trecho, setTrecho] = useState(editingItem?.trecho ?? '');
+  const [observacao, setObservacao] = useState(editingItem?.observacao ?? '');
+  const [batchLines, setBatchLines] = useState<BatchLine[]>(
+    initialActivity?.tipo_calculo === 'unit_batch' && editingItem
+      ? [
+          {
+            id: 'row-1',
+            quantidade: String(editingItem.quantidade_calculada),
+            talhao: editingItem.talhao ?? '',
+            trecho: editingItem.trecho ?? '',
+          },
+        ]
+      : [{ id: 'row-1', quantidade: '1', talhao: '', trecho: '' }]
+  );
   const [formError, setFormError] = useState<string | null>(null);
 
   const catalogActivities = useMemo(() => {
@@ -202,17 +244,39 @@ export function ActivityFormModal({
 
     // Se a atividade restringe equipamentos e há exatamente 1 compatível, já pré-seleciona
     const resolved = resolveAllowedEquipmentsForActivity(act, equipamentos);
-    if (resolved.mode !== 'all' && resolved.equipamentos.length === 1) {
-      const onlyEq = resolved.equipamentos[0];
-      setEquipamentoTexto(onlyEq.codigo || onlyEq.nome);
-    } else {
+    if (resolved.mode !== 'all') {
+      if (resolved.equipamentos.length === 1) {
+        const onlyEq = resolved.equipamentos[0];
+        setEquipamentoTexto(onlyEq.codigo || onlyEq.nome);
+      } else if (isEditing) {
+        const allowedCodes = new Set(resolved.equipamentos.map((eq) => eq.codigo || eq.nome));
+        const kept = equipamentoTexto
+          .split('/')
+          .map((s) => s.trim())
+          .filter((part) => part && allowedCodes.has(part));
+        setEquipamentoTexto(kept.join(' / '));
+      } else {
+        setEquipamentoTexto('');
+      }
+    } else if (!isEditing) {
       setEquipamentoTexto('');
     }
 
-    setTalhao('');
-    setTrecho('');
-    setObservacao('');
-    setBatchLines([{ id: 'row-1', quantidade: '1', talhao: '', trecho: '' }]);
+    const preservedTalhao = isEditing ? talhao || batchLines[0]?.talhao || '' : '';
+    const preservedTrecho = isEditing ? trecho || batchLines[0]?.trecho || '' : '';
+    setTalhao(preservedTalhao);
+    setTrecho(preservedTrecho);
+    if (!isEditing) {
+      setObservacao('');
+    }
+    setBatchLines([
+      {
+        id: 'row-1',
+        quantidade: '1',
+        talhao: preservedTalhao,
+        trecho: preservedTrecho,
+      },
+    ]);
   }
 
   // Cálculo em tempo real (campo total sempre bloqueado / readOnly)
@@ -306,6 +370,26 @@ export function ActivityFormModal({
     }
 
     if (effectiveActivity.tipo_calculo === 'unit_batch') {
+      if (isEditing && editingItem && onUpdateItem) {
+        const line = batchLines[0];
+        onUpdateItem({
+          local_id: editingItem.local_id,
+          atividade_id: effectiveActivity.id,
+          equipamentos: equipamentoTexto.trim(),
+          talhao: line.talhao.trim(),
+          trecho: line.trecho.trim(),
+          dmt: null,
+          comprimento: null,
+          largura: null,
+          espessura_fator: null,
+          horimetro_inicial: null,
+          horimetro_final: null,
+          quantidade_calculada: Number(line.quantidade),
+          observacao: observacao.trim(),
+        });
+        return;
+      }
+
       const items: DraftCartItem[] = batchLines.map((line) => ({
         local_id: makeLocalId(),
         atividade_id: effectiveActivity.id,
@@ -326,7 +410,7 @@ export function ActivityFormModal({
     }
 
     const item: DraftCartItem = {
-      local_id: makeLocalId(),
+      local_id: editingItem?.local_id ?? makeLocalId(),
       atividade_id: effectiveActivity.id,
       equipamentos: equipamentoTexto.trim(),
       talhao: talhao.trim(),
@@ -354,6 +438,11 @@ export function ActivityFormModal({
       observacao: observacao.trim(),
     };
 
+    if (isEditing && onUpdateItem) {
+      onUpdateItem(item);
+      return;
+    }
+
     onAddItems([item]);
   }
 
@@ -361,7 +450,7 @@ export function ActivityFormModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Lançar atividade no RDO"
+      aria-label={isEditing ? 'Editar atividade do RDO' : 'Lançar atividade no RDO'}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
     >
       <motion.div
@@ -393,8 +482,10 @@ export function ActivityFormModal({
               </h2>
               <p className="text-xs text-[#526058]">
                 {selectedActivity && effectiveActivity
-                  ? `${CALC_LABEL[effectiveActivity.tipo_calculo]} · Medida em ${effectiveActivity.unidade}`
-                  : 'Escolha o serviço executado hoje na frente'}
+                  ? `${isEditing ? 'Editando lançamento · ' : ''}${CALC_LABEL[effectiveActivity.tipo_calculo]} · Medida em ${effectiveActivity.unidade}`
+                  : isEditing
+                    ? 'Escolha o novo serviço para substituir este lançamento'
+                    : 'Escolha o serviço executado hoje na frente'}
               </p>
             </div>
           </div>
@@ -853,7 +944,11 @@ export function ActivityFormModal({
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {resolvedEquipments.equipamentos.map((eq) => {
                           const code = eq.codigo || eq.nome;
-                          const active = equipamentoTexto.includes(code);
+                          const selectedParts = equipamentoTexto
+                            .split('/')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const active = selectedParts.includes(code);
                           return (
                             <button
                               key={eq.id}
@@ -880,16 +975,18 @@ export function ActivityFormModal({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-[#0f1f17]">
-                      Trechos / Quantidades do lote
+                      {isEditing ? 'Quantidade e localização' : 'Trechos / Quantidades do lote'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={addBatchLine}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg bg-[#edf5f0] px-3 text-xs font-semibold text-[#06522e] hover:bg-[#dcebe1] transition-colors cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>Adicionar linha</span>
-                    </button>
+                    {!isEditing && (
+                      <button
+                        type="button"
+                        onClick={addBatchLine}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg bg-[#edf5f0] px-3 text-xs font-semibold text-[#06522e] hover:bg-[#dcebe1] transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Adicionar linha</span>
+                      </button>
+                    )}
                   </div>
 
                   {batchLines.map((row, idx) => (
@@ -1041,7 +1138,7 @@ export function ActivityFormModal({
                 className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-xl bg-[#08663a] px-5 text-sm font-semibold text-white hover:bg-[#06522e] active:scale-[0.99] transition-all cursor-pointer"
               >
                 <Check className="h-5 w-5" />
-                <span>Registrar no RDO</span>
+                <span>{isEditing ? 'Salvar alterações' : 'Registrar no RDO'}</span>
               </button>
             </div>
           </form>
