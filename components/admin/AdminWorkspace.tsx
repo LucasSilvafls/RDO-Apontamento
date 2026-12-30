@@ -205,11 +205,35 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   }
 
   async function handleExportPdf() {
-    await exportRdosToPdf(filteredRdos, metrics, periodLabel);
+    const activeFilterTags: string[] = [];
+    if (filters.encarregadoId !== 'all') {
+      const enc = encarregados.find((p) => p.id === filters.encarregadoId);
+      if (enc) activeFilterTags.push(`Enc.: ${enc.nome}`);
+    }
+    if (filters.frenteId !== 'all') {
+      const fr = frentes.find((f) => f.id === filters.frenteId);
+      if (fr) activeFilterTags.push(fr.nome);
+    }
+    if (filters.fazendaId !== 'all') {
+      const faz = fazendas.find((f) => f.id === filters.fazendaId);
+      if (faz) activeFilterTags.push(faz.nome);
+    }
+    if (filters.status !== 'all') {
+      const statusLabels: Record<ConferenceStatus, string> = {
+        pendente: 'Pendentes',
+        conferido: 'Conferidos',
+        aprovado: 'Aprovados',
+      };
+      activeFilterTags.push(`Status: ${statusLabels[filters.status]}`);
+    }
+
+    await exportRdosToPdf(filteredRdos, metrics, periodLabel, undefined, {
+      filterSummary: activeFilterTags.length > 0 ? activeFilterTags.join(' · ') : undefined,
+    });
     onToast({
       type: 'success',
       title: 'Relatório PDF exportado',
-      description: 'Documento pronto para conferência e arquivo.',
+      description: 'Relatório executivo com gráficos e tabela resumida pronto.',
     });
   }
 

@@ -1,9 +1,8 @@
 import {
-  formatBRL,
   formatDateBR,
   formatFormulaSummary,
-  formatNumberBR,
 } from './calculations';
+import { buildRdoPdfDocument, type PdfExportOptions } from './pdf-report';
 import type {
   AdminActivity,
   AdminDashboardMetrics,
@@ -126,116 +125,17 @@ export async function exportRdosToExcel(
 }
 
 /**
- * Exportação real em PDF (jspdf + jspdf-autotable)
+ * Exportação executiva em PDF (jspdf + jspdf-autotable) com KPIs, gráficos vetoriais
+ * e tabela resumida de atividades (6 colunas essenciais).
  */
 export async function exportRdosToPdf(
   rdos: AdminRdoDetail[],
   metrics: AdminDashboardMetrics,
   periodLabel: string,
-  customTitle?: string
+  customTitle?: string,
+  options?: PdfExportOptions
 ): Promise<void> {
-  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ]);
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-
-  // Cabeçalho institucional Casagrande
-  doc.setFillColor(20, 34, 28); // #14221C
-  doc.rect(0, 0, 297, 26, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('CASAGRANDE — RELATÓRIO DIÁRIO DE OBRA (RDO)', 14, 11);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(
-    `Contrato Arauco • Proposta 11.136 Rev 006 • Base Oficial: Preço 1,50% • ${customTitle || periodLabel}`,
-    14,
-    18
-  );
-  doc.text(`Emitido em ${new Date().toLocaleString('pt-BR')}`, 283, 18, { align: 'right' });
-
-  // Resumo numérico
-  doc.setTextColor(19, 26, 22);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text(`Produção Total (1,50%): ${formatBRL(metrics.producaoTotal)}`, 14, 34);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    `RDOs: ${metrics.totalRdos}   |   Atividades: ${metrics.totalAtividades}   |   Dias Produtivos: ${metrics.diasProdutivos}`,
-    105,
-    34
-  );
-
-  // Resumo por unidade
-  const unitPairs = Object.entries(metrics.totaisPorUnidade)
-    .filter(([, q]) => q > 0)
-    .map(([u, q]) => `${u}: ${formatNumberBR(q, 2)}`);
-  if (unitPairs.length > 0) {
-    doc.setFontSize(8.5);
-    doc.setTextColor(82, 96, 88);
-    doc.text(`Totais por Unidade: ${unitPairs.join('  •  ')}`, 14, 40);
-  }
-
-  // Tabela detalhada
-  const bodyRows: Array<Array<string>> = [];
-  for (const rdo of rdos) {
-    for (const item of rdo.itens) {
-      bodyRows.push([
-        formatDateBR(rdo.data_rdo),
-        rdo.encarregado_nome,
-        rdo.fazenda_nome,
-        item.codigo_sap,
-        item.nome_amigavel,
-        formatFormulaSummary(item, item.tipo_calculo, item.unidade),
-        `${item.talhao || '—'} / ${item.trecho || '—'}`,
-        item.equipamentos || '—',
-        formatBRL(item.preco_1_50),
-        formatBRL(item.valor_total_1_50),
-        STATUS_LABEL[rdo.status_conferencia] || rdo.status_conferencia,
-      ]);
-    }
-  }
-
-  autoTable(doc, {
-    startY: 45,
-    head: [
-      [
-        'Data',
-        'Encarregado',
-        'Fazenda',
-        'SAP',
-        'Atividade',
-        'Memória / Qtd',
-        'Talhão / Trecho',
-        'Equip.',
-        'Unit. 1,50%',
-        'Total R$',
-        'Status',
-      ],
-    ],
-    body: bodyRows.length > 0 ? bodyRows : [['—', 'Nenhum lançamento no período.', '', '', '', '', '', '', '', '', '']],
-    styles: {
-      fontSize: 7.5,
-      cellPadding: 2.2,
-      textColor: [19, 26, 22],
-    },
-    headStyles: {
-      fillColor: [27, 94, 63], // #1B5E3F
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-    },
-    alternateRowStyles: {
-      fillColor: [247, 248, 246],
-    },
-    columnStyles: {
-      3: { fontStyle: 'bold' },
-      8: { halign: 'right' },
-      9: { halign: 'right', fontStyle: 'bold' },
-    },
-  });
-
+  const doc = await buildRdoPdfDocument(rdos, metrics, periodLabel, customTitle, options);
   const stamp = new Date().toISOString().slice(0, 10);
   doc.save(`Casagrande_RDO_Relatorio_${stamp}.pdf`);
 }
