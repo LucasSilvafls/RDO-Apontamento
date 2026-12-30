@@ -8,6 +8,7 @@ import {
 import type {
   AdminDashboardMetrics,
   AdminRdoDetail,
+  UnitMeasure,
 } from './types';
 
 export type RgbColor = [number, number, number];
@@ -33,6 +34,9 @@ export interface PdfActivityTableRow {
   encarregado: string;
   fazenda: string;
   atividade: string;
+  quantidade: number;
+  unidade: UnitMeasure;
+  quantidadeFormatada: string;
   valorUnitario: number;
   valorTotal: number;
   valorUnitarioFormatado: string;
@@ -321,6 +325,11 @@ export function buildPdfReportData(
         encarregado: encNome,
         fazenda: fazNome,
         atividade: sanitizePdfText(item.nome_amigavel),
+        quantidade: item.quantidade_calculada,
+        unidade: item.unidade,
+        quantidadeFormatada: sanitizePdfText(
+          `${formatNumberBR(item.quantidade_calculada, 3)} ${item.unidade}`
+        ),
         valorUnitario: item.preco_1_50,
         valorTotal: item.valor_total_1_50,
         valorUnitarioFormatado: formatBRLPdf(item.preco_1_50),
@@ -928,8 +937,9 @@ function drawForemanComparisonChart(
 // ============================================================================
 const LIST_COL = {
   activityX: MARGIN_X + 3.8,
-  activityMaxW: 118,
-  unitRightX: MARGIN_X + 153,
+  activityMaxW: 93,
+  qtyRightX: MARGIN_X + 129,
+  unitRightX: MARGIN_X + 157,
   totalRightX: MARGIN_X + CONTENT_W - 3.6,
 };
 
@@ -942,6 +952,7 @@ function drawListingColumnHeader(doc: jsPDF, y: number): number {
   doc.setFontSize(7.6);
   doc.setTextColor(...COLORS.white);
   doc.text('Atividade', LIST_COL.activityX, y + 4.3);
+  doc.text('Quantidade', LIST_COL.qtyRightX, y + 4.3, { align: 'right' });
   doc.text('Valor Unitário', LIST_COL.unitRightX, y + 4.3, { align: 'right' });
   doc.text('Valor Total', LIST_COL.totalRightX, y + 4.3, { align: 'right' });
 
@@ -1087,8 +1098,13 @@ function drawActivityRow(
     doc.text(line, LIST_COL.activityX, firstLineBaseline + idx * lineH);
   });
 
-  // Valores monetários em Reais (R$) centralizados verticalmente na linha
+  // Quantidade realizada e valores monetários em Reais (R$) centralizados verticalmente na linha
   const midY = y + height / 2 + 1.05;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.inkPrimary);
+  doc.text(row.quantidadeFormatada, LIST_COL.qtyRightX, midY, { align: 'right' });
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(...COLORS.inkSecondary);

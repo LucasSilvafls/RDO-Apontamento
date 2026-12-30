@@ -64,6 +64,9 @@ test('buildPdfReportData preserves exact financial totals and groups rows into d
     assert.equal(block.valorTotalDiaFormatado.includes('\u00A0'), false);
     for (const sub of block.subGroups) {
       for (const row of sub.items) {
+        assert.ok(row.quantidade > 0);
+        assert.ok(row.quantidadeFormatada.includes(row.unidade));
+        assert.equal(row.quantidadeFormatada.includes('\u00A0'), false);
         assert.ok(row.valorUnitarioFormatado.startsWith('R$ '));
         assert.ok(row.valorTotalFormatado.startsWith('R$ '));
         assert.equal(row.valorUnitarioFormatado.includes('\u00A0'), false);
