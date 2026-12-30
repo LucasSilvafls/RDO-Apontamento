@@ -15,6 +15,7 @@ import type {
   OperationalAnalytics,
   PeriodPreset,
   Profile,
+  RdoHeaderInput,
   RdoItem,
   UnitMeasure,
   UserRole,
@@ -925,5 +926,71 @@ export function computeOperationalAnalytics(
     evolucaoVolumePorFrente,
     horimetroPorEquipamento,
     evolucaoHorasFrota,
+  };
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(value: string | null | undefined): value is string {
+  if (!value || !ISO_DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export interface FieldDraftDateRecord {
+  data_rdo: string;
+  updated_on: string;
+}
+
+export interface ResolveFieldHeaderParams {
+  current: RdoHeaderInput;
+  editedFields: ReadonlySet<keyof RdoHeaderInput>;
+  last: RdoHeaderInput | null;
+  draftDate: FieldDraftDateRecord | null;
+  hasDraftItems: boolean;
+  defaults: RdoHeaderInput;
+}
+
+/**
+ * Hidrata o cabeçalho do RDO sem jamais sobrescrever campos já editados pelo encarregado
+ * na sessão atual e preservando a data escolhida para o rascunho em andamento.
+ */
+export function resolveFieldHeaderHydration({
+  current,
+  editedFields,
+  last,
+  draftDate,
+  hasDraftItems,
+  defaults,
+}: ResolveFieldHeaderParams): RdoHeaderInput {
+  let resolvedDate = defaults.data_rdo;
+  if (editedFields.has('data_rdo') && isValidIsoDate(current.data_rdo)) {
+    resolvedDate = current.data_rdo;
+  } else if (
+    draftDate &&
+    isValidIsoDate(draftDate.data_rdo) &&
+    (hasDraftItems || draftDate.updated_on === defaults.data_rdo)
+  ) {
+    resolvedDate = draftDate.data_rdo;
+  }
+
+  return {
+    data_rdo: resolvedDate,
+    empresa: editedFields.has('empresa')
+      ? current.empresa
+      : last?.empresa || defaults.empresa,
+    frente_id: editedFields.has('frente_id')
+      ? current.frente_id
+      : last?.frente_id || defaults.frente_id,
+    fazenda_id: editedFields.has('fazenda_id')
+      ? current.fazenda_id
+      : last?.fazenda_id || defaults.fazenda_id,
+    tecnico_id: editedFields.has('tecnico_id')
+      ? current.tecnico_id
+      : last?.tecnico_id || defaults.tecnico_id,
+    tst_id: editedFields.has('tst_id')
+      ? current.tst_id
+      : last?.tst_id || defaults.tst_id,
   };
 }

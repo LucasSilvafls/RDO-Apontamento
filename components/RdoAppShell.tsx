@@ -15,6 +15,31 @@ import { FieldWorkspace } from './field/FieldWorkspace';
 import { LoginView } from './LoginView';
 import { ToastContainer, type ToastMessage } from './Toast';
 
+function isSameProfile(a: Profile | null, b: Profile | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.id !== b.id ||
+    a.nome !== b.nome ||
+    a.matricula !== b.matricula ||
+    a.email !== b.email ||
+    a.role !== b.role ||
+    a.frente_padrao_id !== b.frente_padrao_id ||
+    a.ativo !== b.ativo ||
+    a.created_at !== b.created_at
+  ) {
+    return false;
+  }
+  const eqA = a.equipamentos_permitidos ?? null;
+  const eqB = b.equipamentos_permitidos ?? null;
+  if (eqA === eqB) return true;
+  if (!eqA || !eqB || eqA.length !== eqB.length) return false;
+  for (let i = 0; i < eqA.length; i++) {
+    if (eqA[i] !== eqB[i]) return false;
+  }
+  return true;
+}
+
 export function RdoAppShell() {
   const [user, setUser] = useState<Profile | null>(null);
   const [checkingSession, setCheckingSession] = useState<boolean>(isSupabaseConfigured);
@@ -42,7 +67,9 @@ export function RdoAppShell() {
     if (isSupabaseConfigured) {
       void getCurrentUserSession()
         .then((profile) => {
-          if (active) setUser(profile);
+          if (active) {
+            setUser((prev) => (isSameProfile(prev, profile) ? prev : profile));
+          }
         })
         .catch(() => {
           if (active) setUser(null);
@@ -52,7 +79,9 @@ export function RdoAppShell() {
         });
 
       const unsubAuth = subscribeAuthChanges((nextProfile) => {
-        if (active) setUser(nextProfile);
+        if (active) {
+          setUser((prev) => (isSameProfile(prev, nextProfile) ? prev : nextProfile));
+        }
       });
 
       return () => {

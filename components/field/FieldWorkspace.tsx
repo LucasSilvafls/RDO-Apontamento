@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
@@ -20,7 +20,13 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { formatDateBR, formatFormulaSummary, formatNumberBR } from '@/lib/calculations';
+import {
+  formatDateBR,
+  formatFormulaSummary,
+  formatNumberBR,
+  isValidIsoDate,
+  resolveFieldHeaderHydration,
+} from '@/lib/calculations';
 import {
   enqueueOfflineRdo,
   flushOfflineQueue,
@@ -30,9 +36,11 @@ import {
   getFieldActivities,
   getFieldRdosForUser,
   loadFieldDraft,
+  loadFieldDraftDate,
   loadLastHeader,
   loadOfflineQueue,
   saveFieldDraft,
+  saveFieldDraftDate,
   saveLastHeader,
   submitFieldRdoOnline,
   subscribeRealtimeUpdates,
@@ -93,30 +101,58 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const isOnline = browserOnline && !simulatedOffline;
 
-  const [header, setHeader] = useState<RdoHeaderInput>({
-    data_rdo: todayIso(),
-    empresa: 'Casagrande',
-    frente_id: user.frente_padrao_id || '',
-    fazenda_id: '',
-    tecnico_id: '',
-    tst_id: '',
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  const editedHeaderFieldsRef = useRef<Set<keyof RdoHeaderInput>>(new Set());
+  const hydratedUserIdRef = useRef<string | null>(null);
+
+  const [header, setHeader] = useState<RdoHeaderInput>(() => {
+    const today = todayIso();
+    const savedDraft = loadFieldDraft(user.id);
+    const savedDraftDate = loadFieldDraftDate(user.id);
+    const last = loadLastHeader(user.id);
+    return resolveFieldHeaderHydration({
+      current: {
+        data_rdo: today,
+        empresa: 'Casagrande',
+        frente_id: user.frente_padrao_id || '',
+        fazenda_id: '',
+        tecnico_id: '',
+        tst_id: '',
+      },
+      editedFields: new Set(),
+      last,
+      draftDate: savedDraftDate,
+      hasDraftItems: savedDraft.length > 0,
+      defaults: {
+        data_rdo: today,
+        empresa: 'Casagrande',
+        frente_id: user.frente_padrao_id || '',
+        fazenda_id: '',
+        tecnico_id: '',
+        tst_id: '',
+      },
+    });
   });
 
   const refreshData = useCallback(async () => {
+    const currentUser = userRef.current;
     try {
       const [acts, aux, myRdos, freshProfile] = await Promise.all([
         getFieldActivities(),
         getAuxiliaries(),
-        getFieldRdosForUser(user),
+        getFieldRdosForUser(currentUser),
         getCurrentUserSession().catch(() => null),
       ]);
-      const queued = loadOfflineQueue(user.id);
+      const queued = loadOfflineQueue(currentUser.id);
 
       setActivities(acts);
       setAuxiliaries(aux);
       setHistoryRdos(myRdos);
       setPendingQueue(queued);
-      if (freshProfile && freshProfile.id === user.id) {
+      if (freshProfile && freshProfile.id === currentUser.id) {
         setAllowedEquipmentIds(freshProfile.equipamentos_permitidos ?? null);
       }
 
@@ -129,10 +165,16 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       });
       return { aux: [] as AuxiliaryRecord[] };
     }
-  }, [user, onToast]);
+  }, [onToast]);
 
   useEffect(() => {
     let active = true;
+    const isNewUserSession = hydratedUserIdRef.current !== user.id;
+    if (isNewUserSession) {
+      editedHeaderFieldsRef.current = new Set();
+      hydratedUserIdRef.current = user.id;
+    }
+
     const timer = window.setTimeout(() => {
       void (async () => {
         const [{ aux }, empresaPadrao] = await Promise.all([refreshData(), getEmpresaPadrao()]);
@@ -142,20 +184,51 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
         setDraftItems(savedDraft);
 
         const last = loadLastHeader(user.id);
-        const defaultFrente =
-          user.frente_padrao_id || aux.find((a) => a.tipo === 'frente' && a.ativo)?.id || '';
-        const defaultFazenda = aux.find((a) => a.tipo === 'fazenda' && a.ativo)?.id || '';
-        const defaultTecnico = aux.find((a) => a.tipo === 'tecnico' && a.ativo)?.id || '';
-        const defaultTst = aux.find((a) => a.tipo === 'tst' && a.ativo)?.id || '';
+        const savedDraftDate = loadFieldDraftDate(user.id);
+        const activeFrentes = aux.filter((a) => a.tipo === 'frente' && a.ativo);
+        const activeFazendas = aux.filter((a) => a.tipo === 'fazenda' && a.ativo);
+        const activeTecnicos = aux.filter((a) => a.tipo === 'tecnico' && a.ativo);
+        const activeTsts = aux.filter((a) => a.tipo === 'tst' && a.ativo);
 
-        setHeader({
-          data_rdo: todayIso(),
-          empresa: last?.empresa || empresaPadrao,
-          frente_id: last?.frente_id || defaultFrente,
-          fazenda_id: last?.fazenda_id || defaultFazenda,
-          tecnico_id: last?.tecnico_id || defaultTecnico,
-          tst_id: last?.tst_id || defaultTst,
-        });
+        const pickValidLast = (id: string | undefined, list: AuxiliaryRecord[]): string => {
+          if (!id) return '';
+          if (list.length === 0) return id;
+          return list.some((a) => a.id === id) ? id : '';
+        };
+
+        const sanitizedLast: RdoHeaderInput | null = last
+          ? {
+              ...last,
+              frente_id: pickValidLast(last.frente_id, activeFrentes),
+              fazenda_id: pickValidLast(last.fazenda_id, activeFazendas),
+              tecnico_id: pickValidLast(last.tecnico_id, activeTecnicos),
+              tst_id: pickValidLast(last.tst_id, activeTsts),
+            }
+          : null;
+
+        const defaultFrente =
+          user.frente_padrao_id || activeFrentes[0]?.id || '';
+        const defaultFazenda = activeFazendas[0]?.id || '';
+        const defaultTecnico = activeTecnicos[0]?.id || '';
+        const defaultTst = activeTsts[0]?.id || '';
+
+        setHeader((prev) =>
+          resolveFieldHeaderHydration({
+            current: prev,
+            editedFields: editedHeaderFieldsRef.current,
+            last: sanitizedLast,
+            draftDate: savedDraftDate,
+            hasDraftItems: savedDraft.length > 0,
+            defaults: {
+              data_rdo: todayIso(),
+              empresa: empresaPadrao,
+              frente_id: defaultFrente,
+              fazenda_id: defaultFazenda,
+              tecnico_id: defaultTecnico,
+              tst_id: defaultTst,
+            },
+          })
+        );
 
         if (typeof navigator !== 'undefined') {
           setBrowserOnline(navigator.onLine);
@@ -224,9 +297,15 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
   }
 
   function updateHeader(patch: Partial<RdoHeaderInput>) {
+    (Object.keys(patch) as Array<keyof RdoHeaderInput>).forEach((key) => {
+      editedHeaderFieldsRef.current.add(key);
+    });
     setHeader((prev) => {
       const next = { ...prev, ...patch };
       saveLastHeader(user.id, next);
+      if ('data_rdo' in patch && isValidIsoDate(next.data_rdo)) {
+        saveFieldDraftDate(user.id, next.data_rdo, todayIso());
+      }
       return next;
     });
   }
@@ -257,6 +336,9 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
 
   function handleAddDraftItems(newItems: DraftCartItem[]) {
     updateDraftItems([...draftItems, ...newItems]);
+    if (isValidIsoDate(header.data_rdo)) {
+      saveFieldDraftDate(user.id, header.data_rdo, todayIso());
+    }
     setShowActivityModal(false);
     onToast({
       type: 'success',
@@ -274,6 +356,16 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
 
   async function handleConfirmSubmitRdo() {
     if (draftItems.length === 0) return;
+    if (!isValidIsoDate(header.data_rdo)) {
+      onToast({
+        type: 'error',
+        title: 'Data do RDO inválida',
+        description: 'Selecione uma data válida no cabeçalho antes de enviar o RDO.',
+      });
+      setShowConfirmSubmit(false);
+      setHeaderExpanded(true);
+      return;
+    }
     setSubmitting(true);
     try {
       if (!isOnline) {

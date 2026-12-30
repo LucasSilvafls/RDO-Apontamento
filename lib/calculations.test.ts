@@ -17,12 +17,14 @@ import {
   formatFormulaSummary,
   isElevacaoEstradaPackGroup,
   isManagementRole,
+  isValidIsoDate,
   normalizeEquipmentLabel,
   normalizeUserRole,
   resolveAllowedEquipmentsForActivity,
   resolveDateRange,
   resolveDmtActivity,
   resolveElevacaoEstradaActivity,
+  resolveFieldHeaderHydration,
   stripTariffsForField,
 } from './calculations';
 import {
@@ -363,4 +365,81 @@ test('resolveElevacaoEstradaActivity resolves pack combinations with combined ta
   const vol = calculateVolume(100, 4, 0.25);
   assert.equal(vol.ok, true);
   assert.equal(calculateFinancialValue(vol.value, act25Dmt15.preco_1_50), 19523);
+});
+
+test('isValidIsoDate validates real calendar dates in YYYY-MM-DD format', () => {
+  assert.equal(isValidIsoDate('2026-12-30'), true);
+  assert.equal(isValidIsoDate('2024-02-29'), true);
+  assert.equal(isValidIsoDate('2026-02-29'), false);
+  assert.equal(isValidIsoDate('2026-02-31'), false);
+  assert.equal(isValidIsoDate(''), false);
+  assert.equal(isValidIsoDate(null), false);
+  assert.equal(isValidIsoDate('30/12/2026'), false);
+});
+
+test('resolveFieldHeaderHydration preserves user-selected date and draft date without resetting to today', () => {
+  const defaults = {
+    data_rdo: '2026-12-30',
+    empresa: 'Casagrande',
+    frente_id: 'frente-default',
+    fazenda_id: 'faz-default',
+    tecnico_id: 'tec-default',
+    tst_id: 'tst-default',
+  };
+
+  const last = {
+    data_rdo: '2026-12-20',
+    empresa: 'Casagrande',
+    frente_id: 'frente-last',
+    fazenda_id: 'faz-last',
+    tecnico_id: 'tec-last',
+    tst_id: 'tst-last',
+  };
+
+  // 1. User picked a date and fazenda at the start before async hydration finished
+  const editedDuringLoad = resolveFieldHeaderHydration({
+    current: { ...defaults, data_rdo: '2026-12-28', fazenda_id: 'faz-user' },
+    editedFields: new Set(['data_rdo', 'fazenda_id']),
+    last,
+    draftDate: null,
+    hasDraftItems: false,
+    defaults,
+  });
+  assert.equal(editedDuringLoad.data_rdo, '2026-12-28');
+  assert.equal(editedDuringLoad.fazenda_id, 'faz-user');
+  assert.equal(editedDuringLoad.frente_id, 'frente-last');
+
+  // 2. Same-day reload after picking date (even before adding items) restores draft date
+  const sameDayReload = resolveFieldHeaderHydration({
+    current: defaults,
+    editedFields: new Set(),
+    last,
+    draftDate: { data_rdo: '2026-12-27', updated_on: '2026-12-30' },
+    hasDraftItems: false,
+    defaults,
+  });
+  assert.equal(sameDayReload.data_rdo, '2026-12-27');
+
+  // 3. Next-day reload with saved draft items restores draft date
+  const nextDayWithDraft = resolveFieldHeaderHydration({
+    current: defaults,
+    editedFields: new Set(),
+    last,
+    draftDate: { data_rdo: '2026-12-29', updated_on: '2026-12-29' },
+    hasDraftItems: true,
+    defaults,
+  });
+  assert.equal(nextDayWithDraft.data_rdo, '2026-12-29');
+
+  // 4. Next-day fresh session with NO draft items defaults back to today (not old submitted date)
+  const nextDayFresh = resolveFieldHeaderHydration({
+    current: defaults,
+    editedFields: new Set(),
+    last,
+    draftDate: { data_rdo: '2026-12-29', updated_on: '2026-12-29' },
+    hasDraftItems: false,
+    defaults,
+  });
+  assert.equal(nextDayFresh.data_rdo, '2026-12-30');
+  assert.equal(nextDayFresh.frente_id, 'frente-last');
 });

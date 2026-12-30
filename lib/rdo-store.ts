@@ -2,8 +2,10 @@ import {
   assertAdminRole,
   assertManagementRole,
   buildAdminRdoDetails,
+  isValidIsoDate,
   normalizeUserRole,
   stripTariffsForField,
+  type FieldDraftDateRecord,
 } from './calculations';
 import {
   SEED_ACTIVITIES,
@@ -30,6 +32,7 @@ import type {
 
 const STORAGE_KEY = 'casagrande_rdo_db_v1';
 const DRAFT_PREFIX = 'casagrande_rdo_draft_';
+const DRAFT_DATE_PREFIX = 'casagrande_rdo_draft_date_';
 const HEADER_PREFIX = 'casagrande_rdo_last_header_';
 const OFFLINE_QUEUE_KEY = 'casagrande_rdo_offline_queue_v1';
 const BROADCAST_CHANNEL = 'casagrande-rdo-realtime';
@@ -566,6 +569,38 @@ export function loadFieldDraft(userId: string): DraftCartItem[] {
 export function clearFieldDraft(userId: string): void {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(`${DRAFT_PREFIX}${userId}`);
+  window.localStorage.removeItem(`${DRAFT_DATE_PREFIX}${userId}`);
+}
+
+export function saveFieldDraftDate(userId: string, dataRdo: string, updatedOn: string): void {
+  if (typeof window === 'undefined') return;
+  if (!isValidIsoDate(dataRdo) || !isValidIsoDate(updatedOn)) return;
+  try {
+    const payload: FieldDraftDateRecord = { data_rdo: dataRdo, updated_on: updatedOn };
+    window.localStorage.setItem(`${DRAFT_DATE_PREFIX}${userId}`, JSON.stringify(payload));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadFieldDraftDate(userId: string): FieldDraftDateRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${DRAFT_DATE_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FieldDraftDateRecord>;
+    if (!parsed || !isValidIsoDate(parsed.data_rdo) || !isValidIsoDate(parsed.updated_on)) {
+      return null;
+    }
+    return { data_rdo: parsed.data_rdo, updated_on: parsed.updated_on };
+  } catch {
+    return null;
+  }
+}
+
+export function clearFieldDraftDate(userId: string): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(`${DRAFT_DATE_PREFIX}${userId}`);
 }
 
 export function saveLastHeader(userId: string, header: RdoHeaderInput): void {
