@@ -29,6 +29,7 @@ import {
   resolveFieldHeaderHydration,
 } from '@/lib/calculations';
 import {
+  createRealtimeRefreshCoordinator,
   enqueueOfflineRdo,
   flushOfflineQueue,
   getAuxiliaries,
@@ -40,11 +41,14 @@ import {
   loadFieldDraftDate,
   loadLastHeader,
   loadOfflineQueue,
+  REALTIME_DEBOUNCE_MS,
+  REALTIME_MAX_WAIT_MS,
   saveFieldDraft,
   saveFieldDraftDate,
   saveLastHeader,
   submitFieldRdoOnline,
   subscribeRealtimeUpdates,
+  type RealtimeRefreshCoordinator,
 } from '@/lib/rdo-store';
 import { checkSupabaseHeartbeat } from '@/lib/supabase';
 import type {
@@ -139,34 +143,66 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
     });
   });
 
-  const refreshData = useCallback(async () => {
-    const currentUser = userRef.current;
-    try {
-      const [acts, aux, myRdos, freshProfile] = await Promise.all([
-        getFieldActivities(),
-        getAuxiliaries(),
-        getFieldRdosForUser(currentUser),
-        getCurrentUserSession().catch(() => null),
-      ]);
-      const queued = loadOfflineQueue(currentUser.id);
+  const realtimeCoordinatorRef = useRef<RealtimeRefreshCoordinator | null>(null);
 
-      setActivities(acts);
-      setAuxiliaries(aux);
-      setHistoryRdos(myRdos);
-      setPendingQueue(queued);
-      if (freshProfile && freshProfile.id === currentUser.id) {
-        setAllowedEquipmentIds(freshProfile.equipamentos_permitidos ?? null);
+  const refreshHistoryOnly = useCallback(async () => {
+    const execute = async () => {
+      const currentUser = userRef.current;
+      try {
+        const myRdos = await getFieldRdosForUser(currentUser);
+        const queued = loadOfflineQueue(currentUser.id);
+        setHistoryRdos(myRdos);
+        setPendingQueue(queued);
+      } catch (err) {
+        onToast({
+          type: 'error',
+          title: 'Erro ao atualizar histórico de RDOs',
+          description: err instanceof Error ? err.message : 'Verifique a conexão.',
+        });
       }
+    };
 
-      return { aux };
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Erro ao carregar dados de campo',
-        description: err instanceof Error ? err.message : 'Verifique a conexão.',
-      });
-      return { aux: [] as AuxiliaryRecord[] };
+    const coordinator = realtimeCoordinatorRef.current;
+    if (coordinator) {
+      await coordinator.runTracked(execute);
+    } else {
+      await execute();
     }
+  }, [onToast]);
+
+  const refreshData = useCallback(async () => {
+    const execute = async () => {
+      const currentUser = userRef.current;
+      try {
+        const [acts, aux, myRdos, freshProfile] = await Promise.all([
+          getFieldActivities(),
+          getAuxiliaries(),
+          getFieldRdosForUser(currentUser),
+          getCurrentUserSession().catch(() => null),
+        ]);
+        const queued = loadOfflineQueue(currentUser.id);
+
+        setActivities(acts);
+        setAuxiliaries(aux);
+        setHistoryRdos(myRdos);
+        setPendingQueue(queued);
+        if (freshProfile && freshProfile.id === currentUser.id) {
+          setAllowedEquipmentIds(freshProfile.equipamentos_permitidos ?? null);
+        }
+
+        return { aux };
+      } catch (err) {
+        onToast({
+          type: 'error',
+          title: 'Erro ao carregar dados de campo',
+          description: err instanceof Error ? err.message : 'Verifique a conexão.',
+        });
+        return { aux: [] as AuxiliaryRecord[] };
+      }
+    };
+
+    const coordinator = realtimeCoordinatorRef.current;
+    return coordinator ? coordinator.runTracked(execute) : execute();
   }, [onToast]);
 
   useEffect(() => {
@@ -176,6 +212,18 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       editedHeaderFieldsRef.current = new Set();
       hydratedUserIdRef.current = user.id;
     }
+
+    const coordinator = createRealtimeRefreshCoordinator(() => {
+      void refreshHistoryOnly();
+    });
+    realtimeCoordinatorRef.current = coordinator;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        coordinator.notifyVisible();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -238,15 +286,23 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       })();
     }, 0);
 
-    const unsub = subscribeRealtimeUpdates(() => {
-      void refreshData();
+    // Campo escuta apenas os próprios RDOs (sem rdo_itens) para evitar rajadas RLS no servidor
+    const unsub = subscribeRealtimeUpdates(() => coordinator.notifyRealtime(), {
+      debounceMs: REALTIME_DEBOUNCE_MS,
+      maxWaitMs: REALTIME_MAX_WAIT_MS,
+      encarregadoId: user.id,
+      includeItems: false,
     });
     return () => {
       active = false;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       unsub();
+      if (realtimeCoordinatorRef.current === coordinator) {
+        realtimeCoordinatorRef.current = null;
+      }
     };
-  }, [user.id, user.frente_padrao_id, refreshData]);
+  }, [user.id, user.frente_padrao_id, refreshData, refreshHistoryOnly]);
 
   // Monitoramento de rede e sincronização automática da fila pendente
   const triggerQueueSync = useCallback(async () => {
@@ -256,7 +312,8 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
     try {
       const count = await flushOfflineQueue(user);
       if (count > 0) {
-        await refreshData();
+        realtimeCoordinatorRef.current?.markLocalMutation();
+        await refreshHistoryOnly();
         onToast({
           type: 'success',
           title: 'Fila offline sincronizada',
@@ -266,7 +323,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
     } finally {
       setSyncingQueue(false);
     }
-  }, [user, refreshData, onToast]);
+  }, [user, refreshHistoryOnly, onToast]);
 
   useEffect(() => {
     const onOnline = async () => {
@@ -412,7 +469,7 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
         setDraftItems([]);
         setEditingDraftItem(null);
         setShowConfirmSubmit(false);
-        await refreshData();
+        setPendingQueue(loadOfflineQueue(user.id));
         onToast({
           type: 'warning',
           title: 'RDO salvo na Fila Offline',
@@ -424,10 +481,11 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       }
 
       await submitFieldRdoOnline(user, header, draftItems);
+      realtimeCoordinatorRef.current?.markLocalMutation();
       setDraftItems([]);
       setEditingDraftItem(null);
       setShowConfirmSubmit(false);
-      await refreshData();
+      await refreshHistoryOnly();
       onToast({
         type: 'success',
         title: 'RDO enviado e travado',

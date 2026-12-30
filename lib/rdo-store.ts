@@ -42,7 +42,174 @@ const BROADCAST_CHANNEL = 'casagrande-rdo-realtime';
  */
 export const SUPABASE_RDO_PAGE_SIZE = 500;
 const MAX_PAGINATION_PAGES = 200; // trava de segurança: até 100.000 RDOs por consulta
-const REALTIME_DEBOUNCE_MS = 350;
+export const REALTIME_DEBOUNCE_MS = 2500;
+export const REALTIME_MAX_WAIT_MS = 8000;
+export const REALTIME_SELF_MUTATION_SUPPRESS_MS = 3000;
+
+export interface DebouncedSchedulerOptions {
+  debounceMs?: number;
+  maxWaitMs?: number;
+  setTimeoutFn?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+export interface DebouncedScheduler {
+  schedule: () => void;
+  cancel: () => void;
+  flushNow: () => void;
+}
+
+/**
+ * Agrupa rajadas de eventos Realtime: espera `debounceMs` de silêncio,
+ * mas garante atualização periódica a cada `maxWaitMs` sob fluxo contínuo.
+ */
+export function createDebouncedScheduler(
+  onFlush: () => void,
+  options?: DebouncedSchedulerOptions
+): DebouncedScheduler {
+  const debounceMs = Math.max(0, options?.debounceMs ?? REALTIME_DEBOUNCE_MS);
+  const maxWaitMs = Math.max(debounceMs, options?.maxWaitMs ?? REALTIME_MAX_WAIT_MS);
+  const setTimer = options?.setTimeoutFn ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = options?.clearTimeoutFn ?? ((id) => clearTimeout(id));
+
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimers = () => {
+    if (debounceTimer !== null) {
+      clearTimer(debounceTimer);
+      debounceTimer = null;
+    }
+    if (maxWaitTimer !== null) {
+      clearTimer(maxWaitTimer);
+      maxWaitTimer = null;
+    }
+  };
+
+  const flush = () => {
+    clearTimers();
+    onFlush();
+  };
+
+  return {
+    schedule() {
+      if (debounceTimer !== null) {
+        clearTimer(debounceTimer);
+      }
+      debounceTimer = setTimer(flush, debounceMs);
+
+      if (maxWaitTimer === null && maxWaitMs > debounceMs) {
+        maxWaitTimer = setTimer(flush, maxWaitMs);
+      }
+    },
+    cancel: clearTimers,
+    flushNow: flush,
+  };
+}
+
+export interface RealtimeRefreshCoordinatorOptions {
+  suppressWindowMs?: number;
+  isHidden?: () => boolean;
+  now?: () => number;
+}
+
+export interface RealtimeRefreshCoordinator {
+  notifyRealtime: () => void;
+  notifyVisible: () => void;
+  markLocalMutation: () => void;
+  runTracked: <T>(task: () => Promise<T>) => Promise<T>;
+  hasPending: () => boolean;
+}
+
+/**
+ * Coordena atualizações disparadas pelo Realtime:
+ * - Evita sobreposição de requisições simultâneas (enfileira no máximo 1 atualização pós-término)
+ * - Pausa recargas enquanto a aba estiver oculta e sincroniza ao voltar
+ * - Suprime o eco do Realtime logo após uma mutação feita pelo próprio usuário
+ */
+export function createRealtimeRefreshCoordinator(
+  onRefresh: () => void,
+  options?: RealtimeRefreshCoordinatorOptions
+): RealtimeRefreshCoordinator {
+  const suppressWindowMs = Math.max(
+    0,
+    options?.suppressWindowMs ?? REALTIME_SELF_MUTATION_SUPPRESS_MS
+  );
+  const isHidden =
+    options?.isHidden ??
+    (() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  const now = options?.now ?? (() => Date.now());
+
+  let inFlightCount = 0;
+  let pendingAfterInFlight = false;
+  let dirtyWhileHidden = false;
+  let suppressUntil = 0;
+
+  return {
+    notifyRealtime() {
+      if (now() < suppressUntil) return;
+      if (isHidden()) {
+        dirtyWhileHidden = true;
+        return;
+      }
+      if (inFlightCount > 0) {
+        pendingAfterInFlight = true;
+        return;
+      }
+      onRefresh();
+    },
+
+    notifyVisible() {
+      if (isHidden() || !dirtyWhileHidden) return;
+      dirtyWhileHidden = false;
+      if (inFlightCount > 0) {
+        pendingAfterInFlight = true;
+        return;
+      }
+      onRefresh();
+    },
+
+    markLocalMutation() {
+      suppressUntil = now() + suppressWindowMs;
+      pendingAfterInFlight = false;
+      dirtyWhileHidden = false;
+    },
+
+    async runTracked<T>(task: () => Promise<T>): Promise<T> {
+      inFlightCount++;
+      try {
+        return await task();
+      } finally {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+        if (inFlightCount === 0 && pendingAfterInFlight) {
+          pendingAfterInFlight = false;
+          if (isHidden()) {
+            dirtyWhileHidden = true;
+          } else if (now() >= suppressUntil) {
+            onRefresh();
+          }
+        }
+      }
+    },
+
+    hasPending() {
+      return pendingAfterInFlight || dirtyWhileHidden;
+    },
+  };
+}
+
+export interface RealtimeSubscriptionOptions {
+  /** Tempo de debounce em ms para agrupar rajadas (padrão: 2500ms) */
+  debounceMs?: number;
+  /** Janela máxima de espera sob fluxo contínuo em ms (padrão: 8000ms) */
+  maxWaitMs?: number;
+  /** Filtra eventos de `rdos` por encarregado no servidor (usado no campo) */
+  encarregadoId?: string;
+  /** Assina também alterações em `rdo_itens` (padrão: true; false no campo) */
+  includeItems?: boolean;
+  /** Nome customizado do canal Realtime */
+  channelName?: string;
+}
 
 export interface AdminRdoQueryOptions {
   startDate?: string; // YYYY-MM-DD (inclusivo)
@@ -314,7 +481,10 @@ function saveState(next: LocalDatabaseState): void {
   }
 }
 
-export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
+export function subscribeRealtimeUpdates(
+  onUpdate: () => void,
+  options?: RealtimeSubscriptionOptions
+): () => void {
   if (typeof window === 'undefined') return () => {};
 
   const onStorage = (e: StorageEvent) => {
@@ -330,32 +500,46 @@ export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
 
   const supabase = getSupabaseClient();
   let supaSub: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
-  let realtimeDebounceTimer: number | null = null;
+  const scheduler = createDebouncedScheduler(onUpdate, {
+    debounceMs: options?.debounceMs ?? REALTIME_DEBOUNCE_MS,
+    maxWaitMs: options?.maxWaitMs ?? REALTIME_MAX_WAIT_MS,
+    setTimeoutFn: (fn, ms) => window.setTimeout(fn, ms) as unknown as ReturnType<typeof setTimeout>,
+    clearTimeoutFn: (id) => window.clearTimeout(id as unknown as number),
+  });
 
-  const scheduleRealtimeUpdate = () => {
-    if (realtimeDebounceTimer !== null) {
-      window.clearTimeout(realtimeDebounceTimer);
-    }
-    realtimeDebounceTimer = window.setTimeout(() => {
-      realtimeDebounceTimer = null;
-      onUpdate();
-    }, REALTIME_DEBOUNCE_MS);
-  };
+  const encarregadoId = options?.encarregadoId;
+  const includeItems = options?.includeItems ?? !encarregadoId;
+  const channelName =
+    options?.channelName ||
+    (encarregadoId ? `public:rdos_realtime_field:${encarregadoId}` : 'public:rdos_realtime_admin');
 
   if (supabase && isSupabaseConfigured) {
-    supaSub = supabase
-      .channel('public:rdos_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdos' }, scheduleRealtimeUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdo_itens' }, scheduleRealtimeUpdate)
-      .subscribe();
+    let builder = supabase.channel(channelName).on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'rdos',
+        ...(encarregadoId ? { filter: `encarregado_id=eq.${encarregadoId}` } : {}),
+      },
+      () => scheduler.schedule()
+    );
+
+    if (includeItems) {
+      builder = builder.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rdo_itens' },
+        () => scheduler.schedule()
+      );
+    }
+
+    supaSub = builder.subscribe();
   }
 
   return () => {
     window.removeEventListener('storage', onStorage);
     if (channel) channel.close();
-    if (realtimeDebounceTimer !== null) {
-      window.clearTimeout(realtimeDebounceTimer);
-    }
+    scheduler.cancel();
     if (supabase && supaSub) {
       supabase.removeChannel(supaSub);
     }

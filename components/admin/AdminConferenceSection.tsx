@@ -47,6 +47,9 @@ interface AdminConferenceSectionProps {
   rdos: AdminRdoDetail[];
   activities: AdminActivity[];
   auditLogs: AuditLog[];
+  auditLogsLoaded?: boolean;
+  loadingAuditLogs?: boolean;
+  onAuditPanelToggle?: (open: boolean) => void;
   onDataChanged: () => void;
   onToast: (t: Omit<ToastMessage, 'id'>) => void;
 }
@@ -79,6 +82,9 @@ export function AdminConferenceSection({
   rdos,
   activities,
   auditLogs,
+  auditLogsLoaded = true,
+  loadingAuditLogs = false,
+  onAuditPanelToggle,
   onDataChanged,
   onToast,
 }: AdminConferenceSectionProps) {
@@ -334,12 +340,20 @@ export function AdminConferenceSection({
 
         <button
           type="button"
-          onClick={() => setShowAuditPanel((prev) => !prev)}
+          onClick={() => {
+            const next = !showAuditPanel;
+            setShowAuditPanel(next);
+            onAuditPanelToggle?.(next);
+          }}
           className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-[#d4ded8] bg-white px-3.5 text-xs font-semibold text-[#182c21] hover:bg-[#f4f7f5] transition-colors cursor-pointer"
         >
           <History className="h-4 w-4 text-[#08663a]" />
           <span>
-            {showAuditPanel ? 'Ocultar Auditoria' : `Log de Auditoria (${auditLogs.length})`}
+            {showAuditPanel
+              ? 'Ocultar Auditoria'
+              : auditLogsLoaded
+                ? `Log de Auditoria (${auditLogs.length})`
+                : 'Log de Auditoria'}
           </span>
         </button>
       </div>
@@ -350,7 +364,9 @@ export function AdminConferenceSection({
           <h3 className="font-display text-sm font-bold text-[#0f1f17] mb-3">
             Trilha de Auditoria (Alterações do ADM)
           </h3>
-          {auditLogs.length === 0 ? (
+          {loadingAuditLogs && !auditLogsLoaded ? (
+            <p className="text-xs text-[#5d7066]">Carregando trilha de auditoria...</p>
+          ) : auditLogs.length === 0 ? (
             <p className="text-xs text-[#5d7066]">Nenhuma alteração auditada ainda.</p>
           ) : (
             <div className="max-h-56 overflow-y-auto divide-y divide-[#eef2ef] text-xs">

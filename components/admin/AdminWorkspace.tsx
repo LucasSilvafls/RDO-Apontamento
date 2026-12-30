@@ -24,13 +24,17 @@ import {
 } from '@/lib/calculations';
 import { exportRdosToExcel, exportRdosToPdf } from '@/lib/exports';
 import {
+  createRealtimeRefreshCoordinator,
   getAdminActivities,
   getAdminAuditLogs,
   getAdminPendingRdosCount,
   getAdminProfiles,
   getAdminRdoDetails,
   getAuxiliaries,
+  REALTIME_DEBOUNCE_MS,
+  REALTIME_MAX_WAIT_MS,
   subscribeRealtimeUpdates,
+  type RealtimeRefreshCoordinator,
 } from '@/lib/rdo-store';
 import type {
   AdminActivity,
@@ -105,7 +109,14 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   const [activities, setActivities] = useState<AdminActivity[]>([]);
   const [auxiliaries, setAuxiliaries] = useState<AuxiliaryRecord[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditLogsState, setAuditLogsState] = useState<{
+    userId: string;
+    logs: AuditLog[];
+  } | null>(null);
+  const [loadingAuditLogs, setLoadingAuditLogs] = useState(false);
+
+  const auditLogsLoaded = auditLogsState?.userId === user.id;
+  const auditLogs = auditLogsLoaded ? auditLogsState.logs : [];
 
   const [filters, setFilters] = useState<DashboardFilters>({
     preset: '20_dias',
@@ -129,6 +140,11 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
     profiles: Profile[];
   } | null>(null);
   const rdoRequestSeqRef = useRef(0);
+  const auditLogsStaleRef = useRef(true);
+  const auditLogsUserIdRef = useRef<string | null>(null);
+  const auditPanelOpenRef = useRef(false);
+  const activeSectionRef = useRef(activeSection);
+  const rdosDirtyWhileInRegistriesRef = useRef(false);
   const latestQueryRef = useRef({
     startDate: dateRange.start,
     endDate: dateRange.end,
@@ -137,6 +153,13 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
     fazendaId: filters.fazendaId,
     status: filters.status,
   });
+
+  useEffect(() => {
+    activeSectionRef.current = activeSection;
+    if (activeSection !== 'conferencia') {
+      auditPanelOpenRef.current = false;
+    }
+  }, [activeSection]);
 
   useEffect(() => {
     latestQueryRef.current = {
@@ -156,98 +179,185 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
     filters.status,
   ]);
 
-  const loadPanelData = useCallback(
-    async (opts?: { forceReference?: boolean; includePendingAndAudit?: boolean }) => {
-      const seq = ++rdoRequestSeqRef.current;
-      setLoadingRdos(true);
-
+  const loadAuditLogs = useCallback(
+    async (force = false) => {
+      const isFreshForUser =
+        !auditLogsStaleRef.current && auditLogsUserIdRef.current === user.id;
+      if (!force && isFreshForUser) return;
+      setLoadingAuditLogs(true);
       try {
-        const cached =
-          !opts?.forceReference && referenceCacheRef.current?.userId === user.id
-            ? referenceCacheRef.current
-            : null;
-
-        const activitiesPromise = cached
-          ? Promise.resolve(cached.activities)
-          : getAdminActivities(user);
-        const auxiliariesPromise = cached
-          ? Promise.resolve(cached.auxiliaries)
-          : getAuxiliaries();
-        const profilesPromise = cached
-          ? Promise.resolve(cached.profiles)
-          : getAdminProfiles(user);
-
-        const shouldFetchAudit = !cached || Boolean(opts?.includePendingAndAudit);
-        const shouldFetchPending = !cached || Boolean(opts?.includePendingAndAudit);
-
-        const query = latestQueryRef.current;
-
-        const [rdos, acts, aux, profs, logs, pendingCount] = await Promise.all([
-          getAdminRdoDetails(user, {
-            startDate: query.startDate,
-            endDate: query.endDate,
-            encarregadoId: query.encarregadoId,
-            frenteId: query.frenteId,
-            fazendaId: query.fazendaId,
-            status: query.status,
-            activities: activitiesPromise,
-            auxiliaries: auxiliariesPromise,
-            profiles: profilesPromise,
-          }),
-          activitiesPromise,
-          auxiliariesPromise,
-          profilesPromise,
-          shouldFetchAudit ? getAdminAuditLogs(user) : Promise.resolve(null),
-          shouldFetchPending ? getAdminPendingRdosCount(user) : Promise.resolve(null),
-        ]);
-
-        if (!cached) {
-          referenceCacheRef.current = {
-            userId: user.id,
-            activities: acts,
-            auxiliaries: aux,
-            profiles: profs,
-          };
-          setActivities(acts);
-          setAuxiliaries(aux);
-          setProfiles(profs);
-        }
-
-        if (logs !== null) {
-          setAuditLogs(logs);
-        }
-        if (pendingCount !== null) {
-          setPendentesGlobal(pendingCount);
-        }
-
-        // Ignora respostas antigas se o usuário trocou de filtro enquanto carregava
-        if (seq === rdoRequestSeqRef.current) {
-          setAllRdos(rdos);
-        }
+        const logs = await getAdminAuditLogs(user);
+        setAuditLogsState({ userId: user.id, logs });
+        auditLogsUserIdRef.current = user.id;
+        auditLogsStaleRef.current = false;
       } catch (err) {
-        if (seq === rdoRequestSeqRef.current) {
-          onToast({
-            type: 'error',
-            title: 'Erro ao carregar dados do painel',
-            description: err instanceof Error ? err.message : 'Verifique a conexão com o Supabase.',
-          });
-        }
+        onToast({
+          type: 'error',
+          title: 'Erro ao carregar log de auditoria',
+          description: err instanceof Error ? err.message : 'Tente novamente.',
+        });
       } finally {
-        if (seq === rdoRequestSeqRef.current) {
-          setLoadingRdos(false);
-        }
+        setLoadingAuditLogs(false);
       }
     },
     [user, onToast]
   );
 
-  const refreshConferenceData = useCallback(() => {
-    void loadPanelData({ includePendingAndAudit: true });
+  const realtimeCoordinatorRef = useRef<RealtimeRefreshCoordinator | null>(null);
+
+  const loadPanelData = useCallback(
+    async (opts?: { forceReference?: boolean; includePending?: boolean }) => {
+      const execute = async () => {
+        const seq = ++rdoRequestSeqRef.current;
+        setLoadingRdos(true);
+
+        try {
+          const cached =
+            !opts?.forceReference && referenceCacheRef.current?.userId === user.id
+              ? referenceCacheRef.current
+              : null;
+
+          const activitiesPromise = cached
+            ? Promise.resolve(cached.activities)
+            : getAdminActivities(user);
+          const auxiliariesPromise = cached
+            ? Promise.resolve(cached.auxiliaries)
+            : getAuxiliaries();
+          const profilesPromise = cached
+            ? Promise.resolve(cached.profiles)
+            : getAdminProfiles(user);
+
+          const shouldFetchPending = !cached || Boolean(opts?.includePending);
+          const query = latestQueryRef.current;
+
+          const [rdos, acts, aux, profs, pendingCount] = await Promise.all([
+            getAdminRdoDetails(user, {
+              startDate: query.startDate,
+              endDate: query.endDate,
+              encarregadoId: query.encarregadoId,
+              frenteId: query.frenteId,
+              fazendaId: query.fazendaId,
+              status: query.status,
+              activities: activitiesPromise,
+              auxiliaries: auxiliariesPromise,
+              profiles: profilesPromise,
+            }),
+            activitiesPromise,
+            auxiliariesPromise,
+            profilesPromise,
+            shouldFetchPending ? getAdminPendingRdosCount(user) : Promise.resolve(null),
+          ]);
+
+          if (!cached) {
+            referenceCacheRef.current = {
+              userId: user.id,
+              activities: acts,
+              auxiliaries: aux,
+              profiles: profs,
+            };
+            setActivities(acts);
+            setAuxiliaries(aux);
+            setProfiles(profs);
+          }
+
+          if (pendingCount !== null) {
+            setPendentesGlobal(pendingCount);
+          }
+
+          // Ignora respostas antigas se o usuário trocou de filtro enquanto carregava
+          if (seq === rdoRequestSeqRef.current) {
+            rdosDirtyWhileInRegistriesRef.current = false;
+            setAllRdos(rdos);
+          }
+        } catch (err) {
+          if (seq === rdoRequestSeqRef.current) {
+            onToast({
+              type: 'error',
+              title: 'Erro ao carregar dados do painel',
+              description:
+                err instanceof Error ? err.message : 'Verifique a conexão com o Supabase.',
+            });
+          }
+        } finally {
+          if (seq === rdoRequestSeqRef.current) {
+            setLoadingRdos(false);
+          }
+        }
+      };
+
+      const coordinator = realtimeCoordinatorRef.current;
+      if (coordinator) {
+        await coordinator.runTracked(execute);
+      } else {
+        await execute();
+      }
+    },
+    [user, onToast]
+  );
+
+  const loadPanelDataRef = useRef(loadPanelData);
+  useEffect(() => {
+    loadPanelDataRef.current = loadPanelData;
   }, [loadPanelData]);
 
+  const handleRealtimeRefresh = useCallback(() => {
+    // Na aba de Cadastros, atualiza apenas o contador leve (HEAD 0 bytes) e marca RDOs para recarga ao sair
+    if (activeSectionRef.current === 'cadastros') {
+      rdosDirtyWhileInRegistriesRef.current = true;
+      const coordinator = realtimeCoordinatorRef.current;
+      const refreshCounterOnly = async () => {
+        try {
+          const pendingCount = await getAdminPendingRdosCount(user);
+          setPendentesGlobal(pendingCount);
+        } catch {
+          // ignore transient background error
+        }
+      };
+      if (coordinator) {
+        void coordinator.runTracked(refreshCounterOnly);
+      } else {
+        void refreshCounterOnly();
+      }
+      return;
+    }
+
+    void loadPanelDataRef.current({ includePending: true });
+  }, [user]);
+
+  const handleAuditPanelToggle = useCallback(
+    (open: boolean) => {
+      auditPanelOpenRef.current = open;
+      if (open) {
+        void loadAuditLogs(false);
+      }
+    },
+    [loadAuditLogs]
+  );
+
+  const refreshConferenceData = useCallback(() => {
+    realtimeCoordinatorRef.current?.markLocalMutation();
+    auditLogsStaleRef.current = true;
+    void loadPanelData({ includePending: true });
+    if (auditPanelOpenRef.current) {
+      void loadAuditLogs(true);
+    }
+  }, [loadPanelData, loadAuditLogs]);
+
   const refreshAllData = useCallback(() => {
-    void loadPanelData({ forceReference: true, includePendingAndAudit: true });
-  }, [loadPanelData]);
+    realtimeCoordinatorRef.current?.markLocalMutation();
+    auditLogsStaleRef.current = true;
+    void loadPanelData({ forceReference: true, includePending: true });
+    if (auditPanelOpenRef.current) {
+      void loadAuditLogs(true);
+    }
+  }, [loadPanelData, loadAuditLogs]);
+
+  useEffect(() => {
+    if (activeSection !== 'cadastros' && rdosDirtyWhileInRegistriesRef.current) {
+      rdosDirtyWhileInRegistriesRef.current = false;
+      void loadPanelData({ includePending: true });
+    }
+  }, [activeSection, loadPanelData]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -267,13 +377,30 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   ]);
 
   useEffect(() => {
-    const unsub = subscribeRealtimeUpdates(() => {
-      void loadPanelData({ includePendingAndAudit: true });
-    });
-    return () => {
-      unsub();
+    const coordinator = createRealtimeRefreshCoordinator(handleRealtimeRefresh);
+    realtimeCoordinatorRef.current = coordinator;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        coordinator.notifyVisible();
+      }
     };
-  }, [loadPanelData]);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const unsub = subscribeRealtimeUpdates(() => coordinator.notifyRealtime(), {
+      debounceMs: REALTIME_DEBOUNCE_MS,
+      maxWaitMs: REALTIME_MAX_WAIT_MS,
+      includeItems: true,
+    });
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsub();
+      if (realtimeCoordinatorRef.current === coordinator) {
+        realtimeCoordinatorRef.current = null;
+      }
+    };
+  }, [handleRealtimeRefresh]);
 
   const filteredRdos = useMemo(() => filterAdminRdos(allRdos, filters), [allRdos, filters]);
   const metrics = useMemo(() => computeAdminDashboardMetrics(filteredRdos), [filteredRdos]);
@@ -871,6 +998,9 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
               rdos={filteredRdos}
               activities={activities}
               auditLogs={auditLogs}
+              auditLogsLoaded={auditLogsLoaded}
+              loadingAuditLogs={loadingAuditLogs}
+              onAuditPanelToggle={handleAuditPanelToggle}
               onDataChanged={refreshConferenceData}
               onToast={onToast}
             />
