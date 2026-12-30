@@ -37,6 +37,106 @@ const HEADER_PREFIX = 'casagrande_rdo_last_header_';
 const OFFLINE_QUEUE_KEY = 'casagrande_rdo_offline_queue_v1';
 const BROADCAST_CHANNEL = 'casagrande-rdo-realtime';
 
+/**
+ * Tamanho de lote por requisição ao PostgREST (sempre <= limite padrão de 1.000).
+ */
+export const SUPABASE_RDO_PAGE_SIZE = 500;
+const MAX_PAGINATION_PAGES = 200; // trava de segurança: até 100.000 RDOs por consulta
+const REALTIME_DEBOUNCE_MS = 350;
+
+export interface AdminRdoQueryOptions {
+  startDate?: string; // YYYY-MM-DD (inclusivo)
+  endDate?: string; // YYYY-MM-DD (inclusivo)
+  encarregadoId?: string; // 'all' ou uuid
+  frenteId?: string; // 'all' ou uuid
+  fazendaId?: string; // 'all' ou uuid
+  status?: 'all' | ConferenceStatus;
+  /** Cadastros já carregados (ou em carregamento) para evitar consultas duplicadas */
+  activities?: AdminActivity[] | PromiseLike<AdminActivity[]>;
+  auxiliaries?: AuxiliaryRecord[] | PromiseLike<AuxiliaryRecord[]>;
+  profiles?: Profile[] | PromiseLike<Profile[]>;
+}
+
+export async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = SUPABASE_RDO_PAGE_SIZE
+): Promise<T[]> {
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const allRows: T[] = [];
+  let from = 0;
+
+  for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    const to = from + safePageSize - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) throw new Error(error.message);
+    const batch = data ?? [];
+    allRows.push(...batch);
+    if (batch.length < safePageSize) break;
+    from += safePageSize;
+  }
+
+  return allRows;
+}
+
+function mapAndDedupeFieldRdos(rows: Array<Record<string, unknown>>): FieldRdo[] {
+  const byId = new Map<string, FieldRdo>();
+  for (const row of rows) {
+    const mapped = mapDbFieldRdo(row);
+    if (!byId.has(mapped.id)) {
+      byId.set(mapped.id, mapped);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function filterFieldRdosByQueryOptions(
+  rdos: FieldRdo[],
+  options?: AdminRdoQueryOptions
+): FieldRdo[] {
+  if (!options) return rdos;
+  const startDate =
+    options.startDate && isValidIsoDate(options.startDate) ? options.startDate : null;
+  const endDate =
+    options.endDate && isValidIsoDate(options.endDate) ? options.endDate : null;
+
+  return rdos.filter((rdo) => {
+    if (startDate && rdo.data_rdo < startDate) return false;
+    if (endDate && rdo.data_rdo > endDate) return false;
+    if (
+      options.encarregadoId &&
+      options.encarregadoId !== 'all' &&
+      rdo.encarregado_id !== options.encarregadoId
+    ) {
+      return false;
+    }
+    if (
+      options.frenteId &&
+      options.frenteId !== 'all' &&
+      rdo.frente_id !== options.frenteId
+    ) {
+      return false;
+    }
+    if (
+      options.fazendaId &&
+      options.fazendaId !== 'all' &&
+      rdo.fazenda_id !== options.fazendaId
+    ) {
+      return false;
+    }
+    if (
+      options.status &&
+      options.status !== 'all' &&
+      rdo.status_conferencia !== options.status
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export interface LocalDatabaseState {
   empresaPadrao: string;
   profiles: Profile[];
@@ -230,17 +330,32 @@ export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
 
   const supabase = getSupabaseClient();
   let supaSub: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+  let realtimeDebounceTimer: number | null = null;
+
+  const scheduleRealtimeUpdate = () => {
+    if (realtimeDebounceTimer !== null) {
+      window.clearTimeout(realtimeDebounceTimer);
+    }
+    realtimeDebounceTimer = window.setTimeout(() => {
+      realtimeDebounceTimer = null;
+      onUpdate();
+    }, REALTIME_DEBOUNCE_MS);
+  };
+
   if (supabase && isSupabaseConfigured) {
     supaSub = supabase
       .channel('public:rdos_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdos' }, () => onUpdate())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdo_itens' }, () => onUpdate())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdos' }, scheduleRealtimeUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rdo_itens' }, scheduleRealtimeUpdate)
       .subscribe();
   }
 
   return () => {
     window.removeEventListener('storage', onStorage);
     if (channel) channel.close();
+    if (realtimeDebounceTimer !== null) {
+      window.clearTimeout(realtimeDebounceTimer);
+    }
     if (supabase && supaSub) {
       supabase.removeChannel(supaSub);
     }
@@ -432,19 +547,23 @@ export async function getFieldActivities(): Promise<FieldActivity[]> {
 }
 
 /**
- * RDOs visíveis ao Encarregado (somente os próprios, sem campos financeiros)
+ * RDOs visíveis ao Encarregado (somente os próprios, sem campos financeiros).
+ * Paginado em lotes para nunca sofrer corte silencioso após 1.000 registros.
  */
 export async function getFieldRdosForUser(user: Profile): Promise<FieldRdo[]> {
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
-    const { data, error } = await supabase
-      .from('rdos')
-      .select('*, rdo_itens(*)')
-      .eq('encarregado_id', user.id)
-      .order('data_rdo', { ascending: false })
-      .order('created_at', { ascending: false });
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((r) => mapDbFieldRdo(r as Record<string, unknown>));
+    const rows = await fetchAllPages<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('rdos')
+        .select('*, rdo_itens(*)')
+        .eq('encarregado_id', user.id)
+        .order('data_rdo', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    );
+    return mapAndDedupeFieldRdos(rows);
   }
 
   const state = loadState();
@@ -516,29 +635,87 @@ export async function getAdminAuditLogs(user: Profile): Promise<AuditLog[]> {
 }
 
 /**
- * RDOs completos com cálculo financeiro oficial (Preço 1,50%) — ADM e Gestor
+ * Contagem global de RDOs pendentes de conferência (independente do período filtrado).
+ * Usa HEAD + count=exact (zero payload) e não sofre o limite de 1.000 linhas do PostgREST.
  */
-export async function getAdminRdoDetails(user: Profile): Promise<AdminRdoDetail[]> {
+export async function getAdminPendingRdosCount(user: Profile): Promise<number> {
   assertManagementRole(user);
   const supabase = getSupabaseClient();
   if (supabase && isSupabaseConfigured) {
-    const [rdosRes, activities, auxiliaries, profiles] = await Promise.all([
-      supabase
-        .from('rdos')
-        .select('*, rdo_itens(*)')
-        .order('data_rdo', { ascending: false })
-        .order('created_at', { ascending: false }),
-      getAdminActivities(user),
-      getAuxiliaries(),
-      getAdminProfiles(user),
+    const { count, error } = await supabase
+      .from('rdos')
+      .select('id', { count: 'exact', head: true })
+      .eq('status_conferencia', 'pendente');
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  }
+  return loadState().rdos.filter((r) => r.status_conferencia === 'pendente').length;
+}
+
+/**
+ * RDOs completos com cálculo financeiro oficial (Preço 1,50%) — ADM e Gestor.
+ * Aplica filtros diretamente no SQL e pagina automaticamente em lotes de 500 registros
+ * para eliminar o corte silencioso de 1.000 linhas do Supabase/PostgREST.
+ */
+export async function getAdminRdoDetails(
+  user: Profile,
+  options?: AdminRdoQueryOptions
+): Promise<AdminRdoDetail[]> {
+  assertManagementRole(user);
+  const supabase = getSupabaseClient();
+  if (supabase && isSupabaseConfigured) {
+    const startDate =
+      options?.startDate && isValidIsoDate(options.startDate) ? options.startDate : null;
+    const endDate =
+      options?.endDate && isValidIsoDate(options.endDate) ? options.endDate : null;
+
+    const [rawRows, activities, auxiliaries, profiles] = await Promise.all([
+      fetchAllPages<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from('rdos')
+          .select('*, rdo_itens(*)')
+          .order('data_rdo', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false });
+
+        if (startDate) {
+          query = query.gte('data_rdo', startDate);
+        }
+        if (endDate) {
+          query = query.lte('data_rdo', endDate);
+        }
+        if (options?.encarregadoId && options.encarregadoId !== 'all') {
+          query = query.eq('encarregado_id', options.encarregadoId);
+        }
+        if (options?.frenteId && options.frenteId !== 'all') {
+          query = query.eq('frente_id', options.frenteId);
+        }
+        if (options?.fazendaId && options.fazendaId !== 'all') {
+          query = query.eq('fazenda_id', options.fazendaId);
+        }
+        if (options?.status && options.status !== 'all') {
+          query = query.eq('status_conferencia', options.status);
+        }
+
+        return query.range(from, to);
+      }),
+      options?.activities ? Promise.resolve(options.activities) : getAdminActivities(user),
+      options?.auxiliaries ? Promise.resolve(options.auxiliaries) : getAuxiliaries(),
+      options?.profiles ? Promise.resolve(options.profiles) : getAdminProfiles(user),
     ]);
-    if (rdosRes.error) throw new Error(rdosRes.error.message);
-    const rdos = (rdosRes.data ?? []).map((r) => mapDbFieldRdo(r as Record<string, unknown>));
+
+    const rdos = mapAndDedupeFieldRdos(rawRows);
     return buildAdminRdoDetails(rdos, activities, auxiliaries, profiles);
   }
 
   const state = loadState();
-  return buildAdminRdoDetails(state.rdos, state.activities, state.auxiliaries, state.profiles);
+  const scopedRdos = filterFieldRdosByQueryOptions(state.rdos, options);
+  const [activities, auxiliaries, profiles] = await Promise.all([
+    options?.activities ? Promise.resolve(options.activities) : Promise.resolve(state.activities),
+    options?.auxiliaries ? Promise.resolve(options.auxiliaries) : Promise.resolve(state.auxiliaries),
+    options?.profiles ? Promise.resolve(options.profiles) : Promise.resolve(state.profiles),
+  ]);
+  return buildAdminRdoDetails(scopedRdos, activities, auxiliaries, profiles);
 }
 
 // ============================================================================

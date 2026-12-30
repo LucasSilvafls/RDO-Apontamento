@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   ClipboardCheck,
@@ -26,6 +26,7 @@ import { exportRdosToExcel, exportRdosToPdf } from '@/lib/exports';
 import {
   getAdminActivities,
   getAdminAuditLogs,
+  getAdminPendingRdosCount,
   getAdminProfiles,
   getAdminRdoDetails,
   getAuxiliaries,
@@ -99,6 +100,8 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   }, []);
 
   const [allRdos, setAllRdos] = useState<AdminRdoDetail[]>([]);
+  const [pendentesGlobal, setPendentesGlobal] = useState(0);
+  const [loadingRdos, setLoadingRdos] = useState(false);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
   const [auxiliaries, setAuxiliaries] = useState<AuxiliaryRecord[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -114,52 +117,169 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
     status: 'all',
   });
 
-  const refreshData = useCallback(async () => {
-    try {
-      const [rdos, acts, aux, profs, logs] = await Promise.all([
-        getAdminRdoDetails(user),
-        getAdminActivities(user),
-        getAuxiliaries(),
-        getAdminProfiles(user),
-        getAdminAuditLogs(user),
-      ]);
-      setAllRdos(rdos);
-      setActivities(acts);
-      setAuxiliaries(aux);
-      setProfiles(profs);
-      setAuditLogs(logs);
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Erro ao carregar dados do painel',
-        description: err instanceof Error ? err.message : 'Verifique a conexão com o Supabase.',
-      });
-    }
-  }, [user, onToast]);
+  const dateRange = useMemo(
+    () => resolveDateRange(filters.preset, filters.customStart, filters.customEnd),
+    [filters.preset, filters.customStart, filters.customEnd]
+  );
+
+  const referenceCacheRef = useRef<{
+    userId: string;
+    activities: AdminActivity[];
+    auxiliaries: AuxiliaryRecord[];
+    profiles: Profile[];
+  } | null>(null);
+  const rdoRequestSeqRef = useRef(0);
+  const latestQueryRef = useRef({
+    startDate: dateRange.start,
+    endDate: dateRange.end,
+    encarregadoId: filters.encarregadoId,
+    frenteId: filters.frenteId,
+    fazendaId: filters.fazendaId,
+    status: filters.status,
+  });
+
+  useEffect(() => {
+    latestQueryRef.current = {
+      startDate: dateRange.start,
+      endDate: dateRange.end,
+      encarregadoId: filters.encarregadoId,
+      frenteId: filters.frenteId,
+      fazendaId: filters.fazendaId,
+      status: filters.status,
+    };
+  }, [
+    dateRange.start,
+    dateRange.end,
+    filters.encarregadoId,
+    filters.frenteId,
+    filters.fazendaId,
+    filters.status,
+  ]);
+
+  const loadPanelData = useCallback(
+    async (opts?: { forceReference?: boolean; includePendingAndAudit?: boolean }) => {
+      const seq = ++rdoRequestSeqRef.current;
+      setLoadingRdos(true);
+
+      try {
+        const cached =
+          !opts?.forceReference && referenceCacheRef.current?.userId === user.id
+            ? referenceCacheRef.current
+            : null;
+
+        const activitiesPromise = cached
+          ? Promise.resolve(cached.activities)
+          : getAdminActivities(user);
+        const auxiliariesPromise = cached
+          ? Promise.resolve(cached.auxiliaries)
+          : getAuxiliaries();
+        const profilesPromise = cached
+          ? Promise.resolve(cached.profiles)
+          : getAdminProfiles(user);
+
+        const shouldFetchAudit = !cached || Boolean(opts?.includePendingAndAudit);
+        const shouldFetchPending = !cached || Boolean(opts?.includePendingAndAudit);
+
+        const query = latestQueryRef.current;
+
+        const [rdos, acts, aux, profs, logs, pendingCount] = await Promise.all([
+          getAdminRdoDetails(user, {
+            startDate: query.startDate,
+            endDate: query.endDate,
+            encarregadoId: query.encarregadoId,
+            frenteId: query.frenteId,
+            fazendaId: query.fazendaId,
+            status: query.status,
+            activities: activitiesPromise,
+            auxiliaries: auxiliariesPromise,
+            profiles: profilesPromise,
+          }),
+          activitiesPromise,
+          auxiliariesPromise,
+          profilesPromise,
+          shouldFetchAudit ? getAdminAuditLogs(user) : Promise.resolve(null),
+          shouldFetchPending ? getAdminPendingRdosCount(user) : Promise.resolve(null),
+        ]);
+
+        if (!cached) {
+          referenceCacheRef.current = {
+            userId: user.id,
+            activities: acts,
+            auxiliaries: aux,
+            profiles: profs,
+          };
+          setActivities(acts);
+          setAuxiliaries(aux);
+          setProfiles(profs);
+        }
+
+        if (logs !== null) {
+          setAuditLogs(logs);
+        }
+        if (pendingCount !== null) {
+          setPendentesGlobal(pendingCount);
+        }
+
+        // Ignora respostas antigas se o usuário trocou de filtro enquanto carregava
+        if (seq === rdoRequestSeqRef.current) {
+          setAllRdos(rdos);
+        }
+      } catch (err) {
+        if (seq === rdoRequestSeqRef.current) {
+          onToast({
+            type: 'error',
+            title: 'Erro ao carregar dados do painel',
+            description: err instanceof Error ? err.message : 'Verifique a conexão com o Supabase.',
+          });
+        }
+      } finally {
+        if (seq === rdoRequestSeqRef.current) {
+          setLoadingRdos(false);
+        }
+      }
+    },
+    [user, onToast]
+  );
+
+  const refreshConferenceData = useCallback(() => {
+    void loadPanelData({ includePendingAndAudit: true });
+  }, [loadPanelData]);
+
+  const refreshAllData = useCallback(() => {
+    void loadPanelData({ forceReference: true, includePendingAndAudit: true });
+  }, [loadPanelData]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void refreshData();
+      void loadPanelData();
     }, 0);
-    const unsub = subscribeRealtimeUpdates(() => {
-      void refreshData();
-    });
     return () => {
       window.clearTimeout(timer);
+    };
+  }, [
+    loadPanelData,
+    dateRange.start,
+    dateRange.end,
+    filters.encarregadoId,
+    filters.frenteId,
+    filters.fazendaId,
+    filters.status,
+  ]);
+
+  useEffect(() => {
+    const unsub = subscribeRealtimeUpdates(() => {
+      void loadPanelData({ includePendingAndAudit: true });
+    });
+    return () => {
       unsub();
     };
-  }, [refreshData]);
+  }, [loadPanelData]);
 
   const filteredRdos = useMemo(() => filterAdminRdos(allRdos, filters), [allRdos, filters]);
   const metrics = useMemo(() => computeAdminDashboardMetrics(filteredRdos), [filteredRdos]);
   const operationalAnalytics = useMemo(
     () => computeOperationalAnalytics(filteredRdos),
     [filteredRdos]
-  );
-
-  const dateRange = useMemo(
-    () => resolveDateRange(filters.preset, filters.customStart, filters.customEnd),
-    [filters.preset, filters.customStart, filters.customEnd]
   );
 
   const periodLabel = `${formatDateBR(dateRange.start)} até ${formatDateBR(dateRange.end)}`;
@@ -170,11 +290,6 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
   );
   const frentes = useMemo(() => auxiliaries.filter((a) => a.tipo === 'frente'), [auxiliaries]);
   const fazendas = useMemo(() => auxiliaries.filter((a) => a.tipo === 'fazenda'), [auxiliaries]);
-
-  const pendentesGlobal = useMemo(
-    () => allRdos.filter((r) => r.status_conferencia === 'pendente').length,
-    [allRdos]
-  );
 
   const hasCustomFilters =
     filters.encarregadoId !== 'all' ||
@@ -738,7 +853,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
                 </select>
 
                 <span className="ml-auto hidden md:inline text-xs text-[#5d7066] font-mono tabular-nums">
-                  {filteredRdos.length} RDO(s) no recorte
+                  {loadingRdos ? 'Atualizando recorte...' : `${filteredRdos.length} RDO(s) no recorte`}
                 </span>
               </div>
             </section>
@@ -756,7 +871,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
               rdos={filteredRdos}
               activities={activities}
               auditLogs={auditLogs}
-              onDataChanged={refreshData}
+              onDataChanged={refreshConferenceData}
               onToast={onToast}
             />
           )}
@@ -766,7 +881,7 @@ export function AdminWorkspace({ user, onLogout, onToast }: AdminWorkspaceProps)
               activities={activities}
               auxiliaries={auxiliaries}
               profiles={profiles}
-              onDataChanged={refreshData}
+              onDataChanged={refreshAllData}
               onToast={onToast}
             />
           )}

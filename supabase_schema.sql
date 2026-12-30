@@ -112,6 +112,8 @@ create table if not exists public.configuracoes (
 -- =============================================================================
 
 create index if not exists idx_rdos_data_rdo on public.rdos (data_rdo desc);
+create index if not exists idx_rdos_data_created_id on public.rdos (data_rdo desc, created_at desc, id desc);
+create index if not exists idx_rdos_pendentes on public.rdos (status_conferencia) where status_conferencia = 'pendente';
 create index if not exists idx_rdos_encarregado_id on public.rdos (encarregado_id);
 create index if not exists idx_rdos_frente_id on public.rdos (frente_id);
 create index if not exists idx_rdos_fazenda_id on public.rdos (fazenda_id);
