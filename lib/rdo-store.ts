@@ -1109,6 +1109,51 @@ export async function deleteRdoItemAsAdmin(
   });
 }
 
+export async function deleteRdoAsAdmin(admin: Profile, rdoId: string): Promise<void> {
+  assertAdminRole(admin);
+
+  const supabase = getSupabaseClient();
+  if (supabase && isSupabaseConfigured) {
+    const { data: prevRdo, error: fetchErr } = await supabase
+      .from('rdos')
+      .select('*, rdo_itens(*)')
+      .eq('id', rdoId)
+      .single();
+    if (fetchErr || !prevRdo) throw new Error('Apontamento (RDO) não encontrado.');
+
+    const { error: delErr } = await supabase.from('rdos').delete().eq('id', rdoId);
+    if (delErr) throw new Error(delErr.message);
+
+    await recordSupabaseAudit(
+      admin,
+      'rdos',
+      rdoId,
+      `Apontamento (RDO ${String(prevRdo.data_rdo ?? '')}) excluído pelo ADM`,
+      prevRdo as Record<string, unknown>,
+      null
+    );
+    return;
+  }
+
+  const state = loadState();
+  const prevRdo = state.rdos.find((r) => r.id === rdoId);
+  if (!prevRdo) throw new Error('Apontamento (RDO) não encontrado.');
+
+  saveState({
+    ...state,
+    rdos: state.rdos.filter((r) => r.id !== rdoId),
+    auditLogs: appendAudit(
+      state,
+      admin,
+      'rdos',
+      rdoId,
+      `Apontamento (RDO ${prevRdo.data_rdo}) excluído pelo ADM`,
+      prevRdo as unknown as Record<string, unknown>,
+      null
+    ),
+  });
+}
+
 // ============================================================================
 // CRUD DE CADASTROS (EXCLUSIVO ADM)
 // ============================================================================

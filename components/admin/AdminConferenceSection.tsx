@@ -27,6 +27,7 @@ import {
 import { exportRdosToExcel, exportRdosToPdf } from '@/lib/exports';
 import {
   addRdoItemAsAdmin,
+  deleteRdoAsAdmin,
   deleteRdoItemAsAdmin,
   updateRdoItemAsAdmin,
   updateRdoStatusAsAdmin,
@@ -81,10 +82,13 @@ export function AdminConferenceSection({
   onDataChanged,
   onToast,
 }: AdminConferenceSectionProps) {
+  const isAdmin = admin.role === 'admin';
   const [selectedRdoId, setSelectedRdoId] = useState<string | null>(rdos[0]?.id ?? null);
   const [showAuditPanel, setShowAuditPanel] = useState(false);
   const [editModal, setEditModal] = useState<EditItemFormState | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  const [rdoToDelete, setRdoToDelete] = useState<AdminRdoDetail | null>(null);
+  const [deletingRdo, setDeletingRdo] = useState(false);
 
   const selectedRdo = useMemo(
     () => rdos.find((r) => r.id === selectedRdoId) ?? rdos[0] ?? null,
@@ -264,6 +268,34 @@ export function AdminConferenceSection({
         title: 'Erro ao remover item',
         description: err instanceof Error ? err.message : 'Tente novamente.',
       });
+    }
+  }
+
+  async function handleConfirmDeleteRdo() {
+    if (!rdoToDelete || deletingRdo) return;
+    setDeletingRdo(true);
+    try {
+      const target = rdoToDelete;
+      await deleteRdoAsAdmin(admin, target.id);
+      setRdoToDelete(null);
+      if (selectedRdoId === target.id) {
+        const remaining = rdos.filter((r) => r.id !== target.id);
+        setSelectedRdoId(remaining[0]?.id ?? null);
+      }
+      onDataChanged();
+      onToast({
+        type: 'info',
+        title: 'Apontamento excluído pelo ADM',
+        description: `RDO de ${target.encarregado_nome} (${formatDateBR(target.data_rdo)}) removido e registrado na auditoria.`,
+      });
+    } catch (err) {
+      onToast({
+        type: 'error',
+        title: 'Erro ao excluir apontamento',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      });
+    } finally {
+      setDeletingRdo(false);
     }
   }
 
@@ -483,6 +515,16 @@ export function AdminConferenceSection({
                       <FileText className="h-4 w-4 text-[#b91c1c]" />
                       <span>PDF</span>
                     </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setRdoToDelete(selectedRdo)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#f5c2c2] bg-white px-3 text-xs font-semibold text-[#b91c1c] hover:bg-[#fef2f2] transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span>Excluir RDO</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -579,6 +621,83 @@ export function AdminConferenceSection({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal de Confirmação de Exclusão de Apontamento (Exclusivo ADM) */}
+      {rdoToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar exclusão do apontamento"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl border border-[#dfe5de] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#fef2f2] text-[#b91c1c] shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-display text-lg font-bold text-[#131a16]">
+                  Excluir apontamento (RDO)?
+                </h3>
+                <p className="mt-0.5 text-xs text-[#526058]">
+                  {formatDateBR(rdoToDelete.data_rdo)} · {rdoToDelete.encarregado_nome}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRdoToDelete(null)}
+                disabled={deletingRdo}
+                aria-label="Fechar confirmação"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#526058] hover:bg-[#eef1ec] disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl bg-[#f7faf8] border border-[#e2e8e4] px-3.5 py-3 text-xs text-[#2c3f34] space-y-1">
+              <p>
+                <strong className="text-[#0f1f17]">Fazenda:</strong> {rdoToDelete.fazenda_nome} (
+                {rdoToDelete.frente_nome})
+              </p>
+              <p>
+                <strong className="text-[#0f1f17]">Itens lançados:</strong>{' '}
+                {rdoToDelete.itens.length} item(ns)
+              </p>
+              <p>
+                <strong className="text-[#0f1f17]">Valor total:</strong>{' '}
+                <span className="font-mono font-bold text-[#04331d]">
+                  {formatBRL(rdoToDelete.valor_total_rdo)}
+                </span>
+              </p>
+            </div>
+
+            <p className="mt-4 text-sm text-[#3c4a42] leading-relaxed">
+              Esta ação remove permanentemente o RDO e todos os seus itens lançados. A exclusão
+              ficará registrada na <strong>trilha de auditoria do ADM</strong>.
+            </p>
+
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setRdoToDelete(null)}
+                disabled={deletingRdo}
+                className="min-h-[44px] rounded-xl border border-[#cfd7cf] bg-white px-4 text-sm font-semibold text-[#131a16] hover:bg-[#f7f8f6] disabled:opacity-60 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeleteRdo()}
+                disabled={deletingRdo}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#b91c1c] px-4 text-sm font-semibold text-white hover:bg-[#991b1b] disabled:opacity-60 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>{deletingRdo ? 'Excluindo...' : 'Excluir RDO'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
