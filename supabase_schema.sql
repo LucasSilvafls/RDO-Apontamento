@@ -11,6 +11,7 @@ create table if not exists public.profiles (
   email text,
   role text not null check (role in ('encarregado', 'gestor', 'admin')),
   frente_padrao_id uuid,
+  equipamentos_permitidos uuid[] default null,
   ativo boolean not null default true,
   created_at timestamptz not null default now()
 );

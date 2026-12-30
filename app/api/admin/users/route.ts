@@ -54,6 +54,12 @@ function normalizeMatricula(raw: unknown): string | null {
   return cleaned;
 }
 
+function normalizeEquipmentIds(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const cleaned = raw.map((id) => String(id ?? '').trim()).filter(Boolean);
+  return cleaned.length > 0 ? Array.from(new Set(cleaned)) : null;
+}
+
 function mapProfile(row: Record<string, unknown>): Profile {
   return {
     id: String(row.id),
@@ -62,6 +68,7 @@ function mapProfile(row: Record<string, unknown>): Profile {
     email: String(row.email ?? ''),
     role: normalizeUserRole(row.role),
     frente_padrao_id: row.frente_padrao_id ? String(row.frente_padrao_id) : null,
+    equipamentos_permitidos: normalizeEquipmentIds(row.equipamentos_permitidos),
     ativo: row.ativo !== false,
     created_at: String(row.created_at ?? new Date().toISOString()),
   };
@@ -79,6 +86,7 @@ export async function POST(request: Request) {
       email?: string;
       role?: UserRole;
       frente_padrao_id?: string | null;
+      equipamentos_permitidos?: string[] | null;
       ativo?: boolean;
       password?: string;
     };
@@ -88,6 +96,8 @@ export async function POST(request: Request) {
     const email = String(body.email ?? '').trim().toLowerCase();
     const role: UserRole = normalizeUserRole(body.role);
     const frentePadraoId = body.frente_padrao_id ? String(body.frente_padrao_id) : null;
+    const equipamentosPermitidos =
+      role === 'encarregado' ? normalizeEquipmentIds(body.equipamentos_permitidos) : null;
     const ativo = body.ativo !== false;
     const password = String(body.password ?? '').trim();
 
@@ -139,6 +149,7 @@ export async function POST(request: Request) {
         email,
         role,
         frente_padrao_id: frentePadraoId,
+        equipamentos_permitidos: equipamentosPermitidos,
         ativo,
       })
       .select('*')
@@ -185,6 +196,7 @@ export async function PATCH(request: Request) {
       email?: string;
       role?: UserRole;
       frente_padrao_id?: string | null;
+      equipamentos_permitidos?: string[] | null;
       ativo?: boolean;
       password?: string;
     };
@@ -208,6 +220,12 @@ export async function PATCH(request: Request) {
     const role: UserRole =
       body.role !== undefined ? normalizeUserRole(body.role) : normalizeUserRole(prev.role);
     const frentePadraoId = body.frente_padrao_id ? String(body.frente_padrao_id) : null;
+    const equipamentosPermitidos =
+      role !== 'encarregado'
+        ? null
+        : body.equipamentos_permitidos !== undefined
+          ? normalizeEquipmentIds(body.equipamentos_permitidos)
+          : normalizeEquipmentIds(prev.equipamentos_permitidos);
     const ativo = body.ativo !== false;
     const password = String(body.password ?? '').trim();
 
@@ -254,6 +272,7 @@ export async function PATCH(request: Request) {
         email,
         role,
         frente_padrao_id: frentePadraoId,
+        equipamentos_permitidos: equipamentosPermitidos,
         ativo,
       })
       .eq('id', id)

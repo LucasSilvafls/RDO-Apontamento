@@ -25,6 +25,7 @@ import {
   enqueueOfflineRdo,
   flushOfflineQueue,
   getAuxiliaries,
+  getCurrentUserSession,
   getEmpresaPadrao,
   getFieldActivities,
   getFieldRdosForUser,
@@ -83,6 +84,9 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
   const [expandedRdoId, setExpandedRdoId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [syncingQueue, setSyncingQueue] = useState(false);
+  const [allowedEquipmentIds, setAllowedEquipmentIds] = useState<string[] | null>(
+    user.equipamentos_permitidos ?? null
+  );
 
   // Conectividade real (navigator.onLine + heartbeat) + alternância manual para testar modo offline
   const [browserOnline, setBrowserOnline] = useState(true);
@@ -100,10 +104,11 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
 
   const refreshData = useCallback(async () => {
     try {
-      const [acts, aux, myRdos] = await Promise.all([
+      const [acts, aux, myRdos, freshProfile] = await Promise.all([
         getFieldActivities(),
         getAuxiliaries(),
         getFieldRdosForUser(user),
+        getCurrentUserSession().catch(() => null),
       ]);
       const queued = loadOfflineQueue(user.id);
 
@@ -111,6 +116,9 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
       setAuxiliaries(aux);
       setHistoryRdos(myRdos);
       setPendingQueue(queued);
+      if (freshProfile && freshProfile.id === user.id) {
+        setAllowedEquipmentIds(freshProfile.equipamentos_permitidos ?? null);
+      }
 
       return { aux };
     } catch (err) {
@@ -237,7 +245,15 @@ export function FieldWorkspace({ user, onLogout, onToast }: FieldWorkspaceProps)
   const fazendas = useMemo(() => auxiliaries.filter((a) => a.tipo === 'fazenda' && a.ativo), [auxiliaries]);
   const tecnicos = useMemo(() => auxiliaries.filter((a) => a.tipo === 'tecnico' && a.ativo), [auxiliaries]);
   const tsts = useMemo(() => auxiliaries.filter((a) => a.tipo === 'tst' && a.ativo), [auxiliaries]);
-  const equipamentos = useMemo(() => auxiliaries.filter((a) => a.tipo === 'equipamento' && a.ativo), [auxiliaries]);
+  const equipamentos = useMemo(() => {
+    if (!allowedEquipmentIds || allowedEquipmentIds.length === 0) {
+      return [];
+    }
+    const allowedSet = new Set(allowedEquipmentIds);
+    return auxiliaries.filter(
+      (a) => a.tipo === 'equipamento' && a.ativo && allowedSet.has(a.id)
+    );
+  }, [auxiliaries, allowedEquipmentIds]);
 
   function handleAddDraftItems(newItems: DraftCartItem[]) {
     updateDraftItems([...draftItems, ...newItems]);

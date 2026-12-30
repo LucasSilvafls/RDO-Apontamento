@@ -107,9 +107,11 @@ export function AdminRegistriesSection({
     email: string;
     role: UserRole;
     frente_padrao_id: string;
+    equipamentos_permitidos: string[];
     ativo: boolean;
     password: string;
   } | null>(null);
+  const [userEquipSearch, setUserEquipSearch] = useState('');
 
   const filteredActivities = useMemo(() => {
     const q = searchAct.trim().toLowerCase();
@@ -146,6 +148,29 @@ export function AdminRegistriesSection({
         (eq.codigo ?? '').toLowerCase().includes(q)
     );
   }, [activeEquipamentos, actEquipSearch]);
+
+  const filteredUserEquipamentos = useMemo(() => {
+    const q = userEquipSearch.trim().toLowerCase();
+    if (!q) return activeEquipamentos;
+    return activeEquipamentos.filter(
+      (eq) =>
+        eq.nome.toLowerCase().includes(q) ||
+        (eq.codigo ?? '').toLowerCase().includes(q)
+    );
+  }, [activeEquipamentos, userEquipSearch]);
+
+  function toggleUserEquipamento(eqId: string) {
+    setUserForm((prev) => {
+      if (!prev) return prev;
+      const exists = prev.equipamentos_permitidos.includes(eqId);
+      return {
+        ...prev,
+        equipamentos_permitidos: exists
+          ? prev.equipamentos_permitidos.filter((id) => id !== eqId)
+          : [...prev.equipamentos_permitidos, eqId],
+      };
+    });
+  }
 
   const actFormAutoPreview = useMemo(() => {
     if (!actForm || actForm.equipamentos_permitidos.length > 0) return null;
@@ -279,10 +304,15 @@ export function AdminRegistriesSection({
         email: userForm.email.trim(),
         role: userForm.role,
         frente_padrao_id: userForm.frente_padrao_id || null,
+        equipamentos_permitidos:
+          userForm.role === 'encarregado' && userForm.equipamentos_permitidos.length > 0
+            ? userForm.equipamentos_permitidos
+            : null,
         ativo: userForm.ativo,
         password: userForm.password.trim() || undefined,
       });
       setUserForm(null);
+      setUserEquipSearch('');
       onDataChanged();
       onToast({ type: 'success', title: 'Usuário salvo' });
     } catch (err) {
@@ -615,17 +645,19 @@ export function AdminRegistriesSection({
             </div>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setUserEquipSearch('');
                 setUserForm({
                   nome: '',
                   matricula: '',
                   email: '',
                   role: 'encarregado',
                   frente_padrao_id: frentes[0]?.id || '',
+                  equipamentos_permitidos: [],
                   ativo: true,
                   password: '',
-                })
-              }
+                });
+              }}
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#08663a] px-3.5 text-xs font-semibold text-white hover:bg-[#06522e] whitespace-nowrap cursor-pointer"
             >
               <Plus className="h-4 w-4" />
@@ -649,10 +681,18 @@ export function AdminRegistriesSection({
                         : 'Encarregado (Campo)'}{' '}
                     · Mat. <span className="font-mono">{p.matricula || '—'}</span> · {p.email}
                   </p>
+                  {p.role === 'encarregado' &&
+                    p.equipamentos_permitidos &&
+                    p.equipamentos_permitidos.length > 0 && (
+                      <p className="mt-0.5 text-[11px] font-medium text-[#08663a]">
+                        {p.equipamentos_permitidos.length} equipamento(s) vinculado(s) à operação
+                      </p>
+                    )}
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setUserEquipSearch('');
                     setUserForm({
                       id: p.id,
                       nome: p.nome,
@@ -660,10 +700,11 @@ export function AdminRegistriesSection({
                       email: p.email,
                       role: p.role,
                       frente_padrao_id: p.frente_padrao_id || '',
+                      equipamentos_permitidos: p.equipamentos_permitidos ?? [],
                       ativo: p.ativo,
                       password: '',
-                    })
-                  }
+                    });
+                  }}
                   aria-label={`Editar usuário ${p.nome}`}
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-[#55695e] hover:bg-[#eef2ef] cursor-pointer"
                 >
@@ -965,21 +1006,24 @@ export function AdminRegistriesSection({
           aria-label="Cadastro de usuário"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
         >
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#dfe5de] overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-[#e5eae4] flex items-center justify-between">
+          <div className="w-full max-w-lg max-h-[90vh] bg-white rounded-2xl border border-[#dfe5de] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-[#e5eae4] flex items-center justify-between shrink-0">
               <h3 className="font-display text-base font-bold text-[#131a16]">
                 {userForm.id ? 'Editar Usuário' : 'Novo Usuário'}
               </h3>
               <button
                 type="button"
-                onClick={() => setUserForm(null)}
+                onClick={() => {
+                  setUserForm(null);
+                  setUserEquipSearch('');
+                }}
                 aria-label="Fechar"
                 className="flex h-9 w-9 items-center justify-center rounded-lg text-[#526058] hover:bg-[#eef1ec] cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveUser} className="p-5 space-y-3.5">
+            <form onSubmit={handleSaveUser} className="p-5 space-y-3.5 overflow-y-auto">
               <div>
                 <label className="block text-xs font-semibold text-[#131a16] mb-1">
                   Nome Completo
@@ -1042,10 +1086,95 @@ export function AdminRegistriesSection({
                   className="w-full min-h-[42px] rounded-xl border border-[#cfd7cf] px-3 text-sm"
                 />
               </div>
+
+              {/* Vínculo de equipamentos da operação do Encarregado */}
+              {userForm.role === 'encarregado' && (
+                <div className="rounded-xl border border-[#dfe5de] bg-[#f7faf8] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#131a16]">
+                        Equipamentos da Operação ({userForm.equipamentos_permitidos.length})
+                      </label>
+                      <p className="text-[11px] text-[#55695e]">
+                        Quando selecionados, o encarregado verá apenas estes equipamentos no aplicativo.
+                      </p>
+                    </div>
+                    {userForm.equipamentos_permitidos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUserForm({ ...userForm, equipamentos_permitidos: [] })
+                        }
+                        className="text-[11px] font-semibold text-[#08663a] hover:underline whitespace-nowrap cursor-pointer"
+                      >
+                        Limpar vínculo
+                      </button>
+                    )}
+                  </div>
+
+                  {activeEquipamentos.length > 5 && (
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-[#5d7066] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={userEquipSearch}
+                        onChange={(e) => setUserEquipSearch(e.target.value)}
+                        placeholder="Filtrar equipamentos cadastrados..."
+                        className="w-full min-h-[36px] rounded-lg border border-[#d6e0da] bg-white pl-8 pr-3 text-xs text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {activeEquipamentos.length === 0 ? (
+                    <p className="text-xs text-[#5d7066]">
+                      Nenhum equipamento ativo em Cadastros Auxiliares → Equipamentos.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+                      {filteredUserEquipamentos.map((eq) => {
+                        const selected = userForm.equipamentos_permitidos.includes(eq.id);
+                        return (
+                          <button
+                            key={eq.id}
+                            type="button"
+                            onClick={() => toggleUserEquipamento(eq.id)}
+                            className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-left text-xs transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#08663a] bg-[#08663a] text-white font-semibold'
+                                : 'border-[#d6e0da] bg-white text-[#2c3f34] hover:border-[#08663a]'
+                            }`}
+                          >
+                            <span className="font-mono">{eq.codigo || eq.nome}</span>
+                            {eq.codigo && eq.nome !== eq.codigo && (
+                              <span
+                                className={
+                                  selected ? 'text-white/85 ml-1' : 'text-[#5d7066] ml-1'
+                                }
+                              >
+                                · {eq.nome.replace(`${eq.codigo} — `, '').replace(`${eq.codigo} - `, '')}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {userForm.equipamentos_permitidos.length === 0 && (
+                    <p className="text-[11px] text-[#55695e] pt-0.5">
+                      Sem vínculo definido: a lista de equipamentos aparecerá vazia para este encarregado até que você vincule acima.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setUserForm(null)}
+                  onClick={() => {
+                    setUserForm(null);
+                    setUserEquipSearch('');
+                  }}
                   className="min-h-[42px] rounded-xl border border-[#cfd7cf] px-4 text-sm font-semibold text-[#131a16] cursor-pointer"
                 >
                   Cancelar

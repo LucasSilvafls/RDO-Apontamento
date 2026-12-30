@@ -57,6 +57,9 @@ function toNullableNumber(val: unknown): number | null {
 }
 
 function mapDbProfile(row: Record<string, unknown>): Profile {
+  const rawEquipIds = Array.isArray(row.equipamentos_permitidos)
+    ? (row.equipamentos_permitidos as unknown[]).map((id) => String(id)).filter(Boolean)
+    : null;
   return {
     id: String(row.id),
     nome: String(row.nome ?? ''),
@@ -64,6 +67,7 @@ function mapDbProfile(row: Record<string, unknown>): Profile {
     email: String(row.email ?? ''),
     role: normalizeUserRole(row.role),
     frente_padrao_id: row.frente_padrao_id ? String(row.frente_padrao_id) : null,
+    equipamentos_permitidos: rawEquipIds && rawEquipIds.length > 0 ? rawEquipIds : null,
     ativo: row.ativo !== false,
     created_at: String(row.created_at ?? new Date().toISOString()),
   };

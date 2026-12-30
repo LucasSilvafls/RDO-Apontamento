@@ -23,6 +23,7 @@ export interface Profile {
   email: string;
   role: UserRole;
   frente_padrao_id: string | null;
+  equipamentos_permitidos?: string[] | null;
   ativo: boolean;
   created_at: string;
 }
