@@ -9,7 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { formatBRL } from '@/lib/calculations';
+import { formatBRL, resolveAllowedEquipmentsForActivity } from '@/lib/calculations';
 import { parseActivitiesSpreadsheet } from '@/lib/exports';
 import {
   getEmpresaPadrao,
@@ -84,9 +84,11 @@ export function AdminRegistriesSection({
     tipo_calculo: CalculationType;
     grupo_dmt: string;
     dmt_faixa: string;
+    equipamentos_permitidos: string[];
     preco_1_50: string;
     ativo: boolean;
   } | null>(null);
+  const [actEquipSearch, setActEquipSearch] = useState('');
 
   // Modal Auxiliar
   const [auxForm, setAuxForm] = useState<{
@@ -130,6 +132,47 @@ export function AdminRegistriesSection({
     [auxiliaries]
   );
 
+  const activeEquipamentos = useMemo(
+    () => auxiliaries.filter((a) => a.tipo === 'equipamento' && a.ativo),
+    [auxiliaries]
+  );
+
+  const filteredModalEquipamentos = useMemo(() => {
+    const q = actEquipSearch.trim().toLowerCase();
+    if (!q) return activeEquipamentos;
+    return activeEquipamentos.filter(
+      (eq) =>
+        eq.nome.toLowerCase().includes(q) ||
+        (eq.codigo ?? '').toLowerCase().includes(q)
+    );
+  }, [activeEquipamentos, actEquipSearch]);
+
+  const actFormAutoPreview = useMemo(() => {
+    if (!actForm || actForm.equipamentos_permitidos.length > 0) return null;
+    return resolveAllowedEquipmentsForActivity(
+      {
+        nome_amigavel: actForm.nome_amigavel,
+        nome_tecnico_sap: actForm.nome_tecnico_sap,
+        unidade: actForm.unidade,
+        equipamentos_permitidos: null,
+      },
+      activeEquipamentos
+    );
+  }, [actForm, activeEquipamentos]);
+
+  function toggleActEquipamento(eqId: string) {
+    setActForm((prev) => {
+      if (!prev) return prev;
+      const exists = prev.equipamentos_permitidos.includes(eqId);
+      return {
+        ...prev,
+        equipamentos_permitidos: exists
+          ? prev.equipamentos_permitidos.filter((id) => id !== eqId)
+          : [...prev.equipamentos_permitidos, eqId],
+      };
+    });
+  }
+
   async function handleSaveActivity(e: React.FormEvent) {
     e.preventDefault();
     if (!actForm) return;
@@ -153,10 +196,13 @@ export function AdminRegistriesSection({
         tipo_calculo: actForm.tipo_calculo,
         grupo_dmt: actForm.grupo_dmt.trim() || null,
         dmt_faixa: actForm.dmt_faixa.trim() || null,
+        equipamentos_permitidos:
+          actForm.equipamentos_permitidos.length > 0 ? actForm.equipamentos_permitidos : null,
         preco_1_50: price,
         ativo: actForm.ativo,
       });
       setActForm(null);
+      setActEquipSearch('');
       onDataChanged();
       onToast({ type: 'success', title: 'Atividade salva no catálogo' });
     } catch (err) {
@@ -323,7 +369,8 @@ export function AdminRegistriesSection({
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setActEquipSearch('');
                   setActForm({
                     codigo_sap: '',
                     nome_amigavel: '',
@@ -332,10 +379,11 @@ export function AdminRegistriesSection({
                     tipo_calculo: 'volume',
                     grupo_dmt: '',
                     dmt_faixa: '',
+                    equipamentos_permitidos: [],
                     preco_1_50: '',
                     ativo: true,
-                  })
-                }
+                  });
+                }}
                 className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#08663a] px-4 text-xs font-semibold text-white hover:bg-[#06522e] whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
@@ -364,7 +412,14 @@ export function AdminRegistriesSection({
                     <td className="py-3.5 pl-5 pr-3 font-mono text-xs font-semibold text-[#2c3f34] tabular-nums">
                       {act.codigo_sap}
                     </td>
-                    <td className="py-3.5 px-3 font-medium text-[#0f1f17]">{act.nome_amigavel}</td>
+                    <td className="py-3.5 px-3 font-medium text-[#0f1f17]">
+                      <div>{act.nome_amigavel}</div>
+                      {act.equipamentos_permitidos && act.equipamentos_permitidos.length > 0 && (
+                        <div className="mt-0.5 text-[11px] font-medium text-[#08663a]">
+                          {act.equipamentos_permitidos.length} equipamento(s) vinculado(s)
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3.5 px-3 text-xs text-[#5d7066]">{act.nome_tecnico_sap}</td>
                     <td className="py-3.5 px-3 font-mono text-xs font-semibold text-[#08663a]">
                       {act.unidade}
@@ -399,7 +454,8 @@ export function AdminRegistriesSection({
                     <td className="py-3.5 pl-2 pr-5 text-right">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setActEquipSearch('');
                           setActForm({
                             id: act.id,
                             codigo_sap: act.codigo_sap,
@@ -409,10 +465,11 @@ export function AdminRegistriesSection({
                             tipo_calculo: act.tipo_calculo,
                             grupo_dmt: act.grupo_dmt || '',
                             dmt_faixa: act.dmt_faixa || '',
+                            equipamentos_permitidos: act.equipamentos_permitidos ?? [],
                             preco_1_50: String(act.preco_1_50),
                             ativo: act.ativo,
-                          })
-                        }
+                          });
+                        }}
                         aria-label={`Editar atividade ${act.nome_amigavel}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#55695e] hover:bg-[#eef2ef] hover:text-[#0f1f17] cursor-pointer"
                       >
@@ -626,21 +683,24 @@ export function AdminRegistriesSection({
           aria-label="Cadastro de atividade e tarifa"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
         >
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-[#dfe5de] overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-[#e5eae4] flex items-center justify-between">
+          <div className="w-full max-w-lg max-h-[90vh] bg-white rounded-2xl border border-[#dfe5de] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-[#e5eae4] flex items-center justify-between shrink-0">
               <h3 className="font-display text-base font-bold text-[#131a16]">
                 {actForm.id ? 'Editar Atividade e Tarifa' : 'Nova Atividade (Proposta 11.136)'}
               </h3>
               <button
                 type="button"
-                onClick={() => setActForm(null)}
+                onClick={() => {
+                  setActForm(null);
+                  setActEquipSearch('');
+                }}
                 aria-label="Fechar"
                 className="flex h-9 w-9 items-center justify-center rounded-lg text-[#526058] hover:bg-[#eef1ec] cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveActivity} className="p-5 space-y-3.5">
+            <form onSubmit={handleSaveActivity} className="p-5 space-y-3.5 overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#131a16] mb-1">
@@ -731,10 +791,90 @@ export function AdminRegistriesSection({
                   </select>
                 </div>
               </div>
+              {/* Vínculo manual de equipamentos (exclusivo ADM) */}
+              <div className="rounded-xl border border-[#dfe5de] bg-[#f7faf8] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#131a16]">
+                      Equipamentos Vinculados (opcional)
+                    </label>
+                    <p className="text-[11px] text-[#55695e]">
+                      Quando selecionado, o encarregado verá apenas os equipamentos marcados abaixo.
+                    </p>
+                  </div>
+                  {actForm.equipamentos_permitidos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActForm({ ...actForm, equipamentos_permitidos: [] })
+                      }
+                      className="text-[11px] font-semibold text-[#08663a] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Limpar vínculo
+                    </button>
+                  )}
+                </div>
+
+                {activeEquipamentos.length > 5 && (
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-[#5d7066] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={actEquipSearch}
+                      onChange={(e) => setActEquipSearch(e.target.value)}
+                      placeholder="Filtrar equipamentos cadastrados..."
+                      className="w-full min-h-[36px] rounded-lg border border-[#d6e0da] bg-white pl-8 pr-3 text-xs text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {activeEquipamentos.length === 0 ? (
+                  <p className="text-xs text-[#5d7066]">
+                    Nenhum equipamento ativo em Cadastros Auxiliares → Equipamentos.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+                    {filteredModalEquipamentos.map((eq) => {
+                      const selected = actForm.equipamentos_permitidos.includes(eq.id);
+                      return (
+                        <button
+                          key={eq.id}
+                          type="button"
+                          onClick={() => toggleActEquipamento(eq.id)}
+                          className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-left text-xs transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#08663a] bg-[#08663a] text-white font-semibold'
+                              : 'border-[#d6e0da] bg-white text-[#2c3f34] hover:border-[#08663a]'
+                          }`}
+                        >
+                          <span className="font-mono">{eq.codigo || eq.nome}</span>
+                          {eq.codigo && eq.nome !== eq.codigo && (
+                            <span className={selected ? 'text-white/85 ml-1' : 'text-[#5d7066] ml-1'}>
+                              · {eq.nome.replace(`${eq.codigo} — `, '').replace(`${eq.codigo} - `, '')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {actForm.equipamentos_permitidos.length === 0 && actFormAutoPreview && (
+                  <p className="text-[11px] text-[#55695e] pt-0.5">
+                    {actFormAutoPreview.mode === 'auto'
+                      ? `Modo automático ativo: filtrará por "${actFormAutoPreview.matchedCategoryLabel}" (${actFormAutoPreview.equipamentos.length} cadastrado(s)).`
+                      : 'Sem vínculo manual: exibirá todos os equipamentos ativos no campo.'}
+                  </p>
+                )}
+              </div>
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setActForm(null)}
+                  onClick={() => {
+                    setActForm(null);
+                    setActEquipSearch('');
+                  }}
                   className="min-h-[42px] rounded-xl border border-[#cfd7cf] px-4 text-sm font-semibold text-[#131a16] cursor-pointer"
                 >
                   Cancelar

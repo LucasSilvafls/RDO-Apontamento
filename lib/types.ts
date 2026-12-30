@@ -49,6 +49,7 @@ export interface FieldActivity {
   tipo_calculo: CalculationType;
   grupo_dmt: string | null;
   dmt_faixa?: string | null;
+  equipamentos_permitidos?: string[] | null;
   ativo: boolean;
   updated_at: string;
 }

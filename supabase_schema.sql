@@ -36,6 +36,7 @@ create table if not exists public.atividades (
   tipo_calculo text not null check (tipo_calculo in ('volume', 'area', 'hourmeter', 'unit_batch', 'direct')),
   grupo_dmt text,
   dmt_faixa text,
+  equipamentos_permitidos uuid[] default null,
   ativo boolean not null default true,
   updated_at timestamptz not null default now()
 );

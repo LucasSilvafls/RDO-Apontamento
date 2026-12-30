@@ -19,6 +19,7 @@ import {
   calculateUnitBatch,
   calculateVolume,
   formatNumberBR,
+  resolveAllowedEquipmentsForActivity,
   resolveDmtActivity,
 } from '@/lib/calculations';
 import type { AuxiliaryRecord, DraftCartItem, FieldActivity } from '@/lib/types';
@@ -68,6 +69,7 @@ export function ActivityFormModal({
   const [quantidadeDireta, setQuantidadeDireta] = useState('');
   const [dmtFaixa, setDmtFaixa] = useState('');
   const [equipamentoTexto, setEquipamentoTexto] = useState('');
+  const [equipSearch, setEquipSearch] = useState('');
   const [talhao, setTalhao] = useState('');
   const [trecho, setTrecho] = useState('');
   const [observacao, setObservacao] = useState('');
@@ -103,6 +105,26 @@ export function ActivityFormModal({
     return selectedActivity;
   }, [activities, selectedActivity, dmtFaixa]);
 
+  // Equipamentos permitidos para a atividade selecionada (híbrido: vínculo manual ADM > detecção automática > todos)
+  const resolvedEquipments = useMemo(() => {
+    if (!effectiveActivity) {
+      return { mode: 'all' as const, equipamentos: equipamentos.filter((eq) => eq.ativo) };
+    }
+    return resolveAllowedEquipmentsForActivity(effectiveActivity, equipamentos);
+  }, [effectiveActivity, equipamentos]);
+
+  const isEquipmentRestricted = resolvedEquipments.mode !== 'all';
+
+  const visibleEquipments = useMemo(() => {
+    const q = equipSearch.trim().toLowerCase();
+    if (!q) return resolvedEquipments.equipamentos;
+    return resolvedEquipments.equipamentos.filter(
+      (eq) =>
+        eq.nome.toLowerCase().includes(q) ||
+        (eq.codigo ?? '').toLowerCase().includes(q)
+    );
+  }, [resolvedEquipments.equipamentos, equipSearch]);
+
   function handleSelectActivity(act: FieldActivity) {
     setSelectedActivity(act);
     setFormError(null);
@@ -116,7 +138,17 @@ export function ActivityFormModal({
     setHorimetroFinal('');
     setQuantidadeDireta('');
     setDmtFaixa(act.dmt_faixa || '');
-    setEquipamentoTexto('');
+    setEquipSearch('');
+
+    // Se a atividade restringe equipamentos e há exatamente 1 compatível, já pré-seleciona
+    const resolved = resolveAllowedEquipmentsForActivity(act, equipamentos);
+    if (resolved.mode !== 'all' && resolved.equipamentos.length === 1) {
+      const onlyEq = resolved.equipamentos[0];
+      setEquipamentoTexto(onlyEq.codigo || onlyEq.nome);
+    } else {
+      setEquipamentoTexto('');
+    }
+
     setTalhao('');
     setTrecho('');
     setObservacao('');
@@ -201,6 +233,15 @@ export function ActivityFormModal({
 
     if (effectiveActivity.tipo_calculo === 'hourmeter' && !equipamentoTexto.trim()) {
       setFormError('Informe ou selecione o equipamento para lançamento de horímetro.');
+      return;
+    }
+
+    if (
+      isEquipmentRestricted &&
+      resolvedEquipments.equipamentos.length > 0 &&
+      !equipamentoTexto.trim()
+    ) {
+      setFormError('Selecione o equipamento vinculado a esta atividade.');
       return;
     }
 
@@ -599,45 +640,132 @@ export function ActivityFormModal({
                 />
               </div>
 
-              {/* Equipamentos (seleção rápida + edição) */}
+              {/* Equipamentos (filtrado automaticamente quando vinculado ou livre nas demais atividades) */}
               <div>
-                <label
-                  htmlFor="inp-equip"
-                  className="block text-xs font-semibold text-[#0f1f17] mb-1.5"
-                >
-                  Equipamentos {effectiveActivity.tipo_calculo === 'hourmeter' ? '(obrigatório)' : '(opcional)'}
-                </label>
-                <input
-                  id="inp-equip"
-                  type="text"
-                  value={equipamentoTexto}
-                  onChange={(e) => setEquipamentoTexto(e.target.value)}
-                  placeholder="Ex.: MN-13 ou PC-13 / RE-04"
-                  className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
-                />
-                {equipamentos.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {equipamentos
-                      .filter((eq) => eq.ativo)
-                      .map((eq) => {
-                        const code = eq.codigo || eq.nome;
-                        const active = equipamentoTexto.includes(code);
-                        return (
-                          <button
-                            key={eq.id}
-                            type="button"
-                            onClick={() => toggleEquipmentTag(code)}
-                            className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-mono font-medium transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[#08663a] bg-[#08663a] text-white'
-                                : 'border-[#d6e0da] bg-[#f4f7f5] text-[#2c3f34] hover:border-[#08663a]'
-                            }`}
-                          >
-                            {code}
-                          </button>
-                        );
-                      })}
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="inp-equip"
+                    className="block text-xs font-semibold text-[#0f1f17]"
+                  >
+                    Equipamentos{' '}
+                    {effectiveActivity.tipo_calculo === 'hourmeter' ||
+                    (isEquipmentRestricted && resolvedEquipments.equipamentos.length > 0)
+                      ? '(obrigatório)'
+                      : '(opcional)'}
+                  </label>
+                  {isEquipmentRestricted && resolvedEquipments.equipamentos.length > 0 && (
+                    <span className="text-[11px] font-medium text-[#08663a]">
+                      Filtrado para esta atividade
+                    </span>
+                  )}
+                </div>
+
+                {isEquipmentRestricted ? (
+                  <div className="space-y-2">
+                    {resolvedEquipments.equipamentos.length === 0 ? (
+                      <div className="rounded-xl border border-[#f2d399] bg-[#fffbeb] px-3.5 py-3 text-xs text-[#92400e]">
+                        Nenhum equipamento compatível cadastrado para esta atividade
+                        {resolvedEquipments.matchedCategoryLabel
+                          ? ` (${resolvedEquipments.matchedCategoryLabel})`
+                          : ''}
+                        . Solicite ao ADM o cadastro ou vínculo em Cadastros.
+                      </div>
+                    ) : (
+                      <>
+                        {resolvedEquipments.equipamentos.length > 1 && (
+                          <div className="relative">
+                            <Search className="h-4 w-4 text-[#526058] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="inp-equip"
+                              type="search"
+                              value={equipSearch}
+                              onChange={(e) => setEquipSearch(e.target.value)}
+                              placeholder="Pesquisar equipamento vinculado..."
+                              className="w-full min-h-[44px] rounded-xl border border-[#d6e0da] bg-[#f7f8f6] pl-9 pr-3 text-sm text-[#0f1f17] focus:bg-white focus:border-[#08663a] focus:outline-none"
+                            />
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          {visibleEquipments.length === 0 ? (
+                            <p className="text-xs text-[#526058] py-1">
+                              Nenhum equipamento vinculado encontrado para &ldquo;{equipSearch}&rdquo;.
+                            </p>
+                          ) : (
+                            visibleEquipments.map((eq) => {
+                              const code = eq.codigo || eq.nome;
+                              const selectedParts = equipamentoTexto
+                                .split('/')
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              const active = selectedParts.includes(code);
+                              const cleanName = eq.codigo
+                                ? eq.nome
+                                    .replace(`${eq.codigo} — `, '')
+                                    .replace(`${eq.codigo} - `, '')
+                                : '';
+                              return (
+                                <button
+                                  key={eq.id}
+                                  type="button"
+                                  onClick={() => toggleEquipmentTag(code)}
+                                  className={`min-h-[42px] rounded-xl border px-3 py-1.5 text-left text-xs transition-colors cursor-pointer flex items-center gap-2 ${
+                                    active
+                                      ? 'border-[#08663a] bg-[#08663a] text-white font-semibold'
+                                      : 'border-[#d6e0da] bg-[#f4f7f5] text-[#2c3f34] hover:border-[#08663a]'
+                                  }`}
+                                >
+                                  {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                  <span className="font-mono font-semibold">{code}</span>
+                                  {cleanName && cleanName !== code && (
+                                    <span
+                                      className={
+                                        active ? 'text-white/85 font-normal' : 'text-[#526058]'
+                                      }
+                                    >
+                                      — {cleanName}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
+                ) : (
+                  <>
+                    <input
+                      id="inp-equip"
+                      type="text"
+                      value={equipamentoTexto}
+                      onChange={(e) => setEquipamentoTexto(e.target.value)}
+                      placeholder="Ex.: MN-13 ou PC-13 / RE-04"
+                      className="w-full min-h-[48px] rounded-xl border border-[#d6e0da] px-3.5 text-sm text-[#0f1f17] focus:border-[#08663a] focus:outline-none"
+                    />
+                    {resolvedEquipments.equipamentos.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {resolvedEquipments.equipamentos.map((eq) => {
+                          const code = eq.codigo || eq.nome;
+                          const active = equipamentoTexto.includes(code);
+                          return (
+                            <button
+                              key={eq.id}
+                              type="button"
+                              onClick={() => toggleEquipmentTag(code)}
+                              className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-mono font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#08663a] bg-[#08663a] text-white'
+                                  : 'border-[#d6e0da] bg-[#f4f7f5] text-[#2c3f34] hover:border-[#08663a]'
+                              }`}
+                            >
+                              {code}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 

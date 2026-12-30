@@ -153,6 +153,7 @@ export function stripTariffsForField(activities: AdminActivity[]): FieldActivity
     tipo_calculo: act.tipo_calculo,
     grupo_dmt: act.grupo_dmt,
     dmt_faixa: act.dmt_faixa ?? null,
+    equipamentos_permitidos: act.equipamentos_permitidos ?? null,
     ativo: act.ativo,
     updated_at: act.updated_at,
   }));
@@ -216,6 +217,163 @@ export function resolveDmtActivity<T extends FieldActivity>(
       (a) => a.ativo && a.grupo_dmt === grupoDmt && (a.dmt_faixa === dmtFaixa || a.nome_amigavel.includes(dmtFaixa))
     ) ?? null
   );
+}
+
+export interface ResolvedActivityEquipments {
+  mode: 'manual' | 'auto' | 'all';
+  equipamentos: AuxiliaryRecord[];
+  matchedCategoryLabel?: string;
+}
+
+interface EquipmentCategoryRule {
+  label: string;
+  activityPatterns: RegExp[];
+  equipmentPatterns: RegExp[];
+  excludeEquipmentPatterns?: RegExp[];
+}
+
+function normalizeMatchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const EQUIPMENT_CATEGORY_RULES: EquipmentCategoryRule[] = [
+  {
+    label: 'Caminhão Plataforma',
+    activityPatterns: [/\bcaminhao\s+plataforma\b/, /\bplataforma\b/],
+    equipmentPatterns: [/\bplataforma\b/],
+  },
+  {
+    label: 'Caminhão / Carreta Prancha',
+    activityPatterns: [/\bprancha\b/],
+    equipmentPatterns: [/\bprancha\b/],
+  },
+  {
+    label: 'Caminhão Caçamba / Basculante',
+    activityPatterns: [/\bcacamba\b/, /\bbasculante\b/],
+    equipmentPatterns: [/\bcacamba\b/, /\bbasculante\b/],
+  },
+  {
+    label: 'Caminhão Pipa',
+    activityPatterns: [/\bpipa\b/],
+    equipmentPatterns: [/\bpipa\b/],
+  },
+  {
+    label: 'Motoniveladora',
+    activityPatterns: [/\bmotoniveladora\b/],
+    equipmentPatterns: [/\bmotoniveladora\b/],
+  },
+  {
+    // Deve vir antes de Escavadeira para não haver colisão com "retroescavadeira"
+    label: 'Retroescavadeira',
+    activityPatterns: [/\bretro\s*escav/],
+    equipmentPatterns: [/\bretro\s*escav/],
+  },
+  {
+    label: 'Escavadeira Hidráulica',
+    activityPatterns: [/\bescavadeira\b/, /\bescav\./],
+    equipmentPatterns: [/\bescavadeira\b/, /\bescav\./],
+    excludeEquipmentPatterns: [/\bretro\s*escav/],
+  },
+  {
+    label: 'Rolo Compactador',
+    activityPatterns: [/\brolo\s+compactador\b/, /\brolo\b/],
+    equipmentPatterns: [/\brolo\b/],
+  },
+  {
+    label: 'Pá Carregadeira',
+    activityPatterns: [/\bpa\s+carregadeira\b/, /\bcarregadeira\b/],
+    equipmentPatterns: [/\bcarregadeira\b/],
+  },
+  {
+    label: 'Trator Esteira',
+    activityPatterns: [/\btrator\s+(de\s+)?esteira\b/],
+    equipmentPatterns: [/\besteira\b/],
+  },
+  {
+    label: 'Trator Grade',
+    activityPatterns: [/\btrator\s+(de\s+)?grade\b/],
+    equipmentPatterns: [/\bgrade\b/, /\btrator\s+agricola\b/],
+  },
+];
+
+/**
+ * Resolve os equipamentos permitidos para uma atividade (modo híbrido):
+ * 1. Vínculo manual (equipamentos_permitidos) definido pelo ADM tem prioridade absoluta.
+ * 2. Sem vínculo manual, atividades de equipamento (DIÁRIA, HD, HT, KM ou prefixo específico)
+ *    usam detecção automática pelo título/nome técnico da atividade.
+ * 3. Demais atividades liberam todos os equipamentos ativos.
+ */
+export function resolveAllowedEquipmentsForActivity(
+  activity: Pick<
+    FieldActivity,
+    'nome_amigavel' | 'nome_tecnico_sap' | 'unidade' | 'equipamentos_permitidos'
+  >,
+  allEquipamentos: AuxiliaryRecord[]
+): ResolvedActivityEquipments {
+  const activeEquipamentos = allEquipamentos.filter(
+    (eq) => eq.tipo === 'equipamento' && eq.ativo
+  );
+
+  // 1. Prioridade total ao vínculo manual definido pelo ADM
+  const manualIds = Array.isArray(activity.equipamentos_permitidos)
+    ? activity.equipamentos_permitidos.filter(Boolean)
+    : [];
+  if (manualIds.length > 0) {
+    const idSet = new Set(manualIds);
+    return {
+      mode: 'manual',
+      equipamentos: activeEquipamentos.filter((eq) => idSet.has(eq.id)),
+    };
+  }
+
+  // 2. Detecção automática híbrida para atividades vinculadas a equipamento específico
+  const normalizedTitle = normalizeMatchText(
+    `${activity.nome_amigavel} ${activity.nome_tecnico_sap}`
+  );
+  const isEquipmentScopedActivity =
+    activity.unidade === 'DIÁRIA' ||
+    activity.unidade === 'HD' ||
+    activity.unidade === 'HT' ||
+    activity.unidade === 'KM' ||
+    /^(diaria|a disposicao|hora maquina)\b/.test(normalizedTitle);
+
+  if (isEquipmentScopedActivity) {
+    const matchedRule = EQUIPMENT_CATEGORY_RULES.find((rule) =>
+      rule.activityPatterns.some((pattern) => pattern.test(normalizedTitle))
+    );
+
+    if (matchedRule) {
+      const filtered = activeEquipamentos.filter((eq) => {
+        const eqText = normalizeMatchText(`${eq.nome} ${eq.codigo ?? ''}`);
+        const matches = matchedRule.equipmentPatterns.some((p) => p.test(eqText));
+        if (!matches) return false;
+        if (
+          matchedRule.excludeEquipmentPatterns &&
+          matchedRule.excludeEquipmentPatterns.some((p) => p.test(eqText))
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      return {
+        mode: 'auto',
+        equipamentos: filtered,
+        matchedCategoryLabel: matchedRule.label,
+      };
+    }
+  }
+
+  // 3. Atividades genéricas: libera todos os equipamentos ativos
+  return {
+    mode: 'all',
+    equipamentos: activeEquipamentos,
+  };
 }
 
 export function formatNumberBR(value: number, maxDecimals = 2): string {

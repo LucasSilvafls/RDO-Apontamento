@@ -18,6 +18,7 @@ import {
   isManagementRole,
   normalizeEquipmentLabel,
   normalizeUserRole,
+  resolveAllowedEquipmentsForActivity,
   resolveDateRange,
   resolveDmtActivity,
   stripTariffsForField,
@@ -234,4 +235,110 @@ test('computeOperationalAnalytics aggregates volume by service front and equipme
   assert.equal(empty.equipamentoLider, null);
   assert.deepEqual(empty.volumePorFrente, []);
   assert.deepEqual(empty.horimetroPorEquipamento, []);
+});
+
+test('resolveAllowedEquipmentsForActivity applies manual links first, then hybrid auto-matching, then all', () => {
+  const equipamentos = [
+    ...SEED_AUXILIARIES.filter((a) => a.tipo === 'equipamento'),
+    {
+      id: 'aux-eq-plat',
+      tipo: 'equipamento' as const,
+      nome: 'CP-01 — Caminhão Plataforma',
+      codigo: 'CP-01',
+      ativo: true,
+      created_at: '2026-01-10T08:00:00Z',
+    },
+  ];
+
+  // 1. Vínculo manual do ADM tem prioridade total
+  const manual = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'Diária — Caminhão Plataforma',
+      nome_tecnico_sap: 'T1-CAMINHAO PLATAFORMA (DIARIA)',
+      unidade: 'DIÁRIA',
+      equipamentos_permitidos: ['aux-eq-6'], // ADM vinculou manualmente o PR-02
+    },
+    equipamentos
+  );
+  assert.equal(manual.mode, 'manual');
+  assert.deepEqual(
+    manual.equipamentos.map((e) => e.codigo),
+    ['PR-02']
+  );
+
+  // 2. Modo automático híbrido para Diária — Caminhão Plataforma
+  const autoPlataforma = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'Diária — Caminhão Plataforma',
+      nome_tecnico_sap: 'T1-CAMINHAO PLATAFORMA (DIARIA)',
+      unidade: 'DIÁRIA',
+      equipamentos_permitidos: null,
+    },
+    equipamentos
+  );
+  assert.equal(autoPlataforma.mode, 'auto');
+  assert.deepEqual(
+    autoPlataforma.equipamentos.map((e) => e.codigo),
+    ['CP-01']
+  );
+
+  // 3. Modo automático diferencia Retroescavadeira de Escavadeira Hidráulica
+  const autoRetro = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'À Disposição — Retroescavadeira',
+      nome_tecnico_sap: 'T1-RETRO ESCAV (A DISPOSICAO)',
+      unidade: 'HD',
+      equipamentos_permitidos: null,
+    },
+    equipamentos
+  );
+  assert.equal(autoRetro.mode, 'auto');
+  assert.deepEqual(
+    autoRetro.equipamentos.map((e) => e.codigo),
+    ['RE-04']
+  );
+
+  const autoEscav = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'À Disposição — Escavadeira Hidráulica',
+      nome_tecnico_sap: 'T1-ESCAV HIDRAULICA (A DISPOSICAO)',
+      unidade: 'HD',
+      equipamentos_permitidos: null,
+    },
+    equipamentos
+  );
+  assert.equal(autoEscav.mode, 'auto');
+  assert.deepEqual(
+    autoEscav.equipamentos.map((e) => e.codigo),
+    ['PC-13']
+  );
+
+  // 4. Modo automático associa Caçamba a Basculante
+  const autoCacamba = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'Diária — Caminhão Caçamba',
+      nome_tecnico_sap: 'T1-CAMINHAO CACAMBA (DIARIA)',
+      unidade: 'DIÁRIA',
+      equipamentos_permitidos: null,
+    },
+    equipamentos
+  );
+  assert.equal(autoCacamba.mode, 'auto');
+  assert.deepEqual(
+    autoCacamba.equipamentos.map((e) => e.codigo),
+    ['CB-21']
+  );
+
+  // 5. Atividades genéricas continuam exibindo todos os equipamentos ativos
+  const generic = resolveAllowedEquipmentsForActivity(
+    {
+      nome_amigavel: 'Patrolamento de Estrada',
+      nome_tecnico_sap: 'T1-PATROLAMENTO',
+      unidade: 'M²',
+      equipamentos_permitidos: null,
+    },
+    equipamentos
+  );
+  assert.equal(generic.mode, 'all');
+  assert.equal(generic.equipamentos.length, equipamentos.length);
 });

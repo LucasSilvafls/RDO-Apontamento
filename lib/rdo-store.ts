@@ -81,6 +81,9 @@ function mapDbAuxiliary(row: Record<string, unknown>): AuxiliaryRecord {
 }
 
 function mapDbFieldActivity(row: Record<string, unknown>): FieldActivity {
+  const rawEquipIds = Array.isArray(row.equipamentos_permitidos)
+    ? (row.equipamentos_permitidos as unknown[]).map((id) => String(id)).filter(Boolean)
+    : null;
   return {
     id: String(row.id),
     codigo_sap: String(row.codigo_sap ?? ''),
@@ -90,6 +93,7 @@ function mapDbFieldActivity(row: Record<string, unknown>): FieldActivity {
     tipo_calculo: row.tipo_calculo as FieldActivity['tipo_calculo'],
     grupo_dmt: row.grupo_dmt ? String(row.grupo_dmt) : null,
     dmt_faixa: row.dmt_faixa ? String(row.dmt_faixa) : null,
+    equipamentos_permitidos: rawEquipIds && rawEquipIds.length > 0 ? rawEquipIds : null,
     ativo: row.ativo !== false,
     updated_at: String(row.updated_at ?? new Date().toISOString()),
   };
@@ -410,7 +414,7 @@ export async function getFieldActivities(): Promise<FieldActivity[]> {
     const { data, error } = await supabase
       .from('atividades')
       .select(
-        'id, codigo_sap, nome_amigavel, nome_tecnico_sap, unidade, tipo_calculo, grupo_dmt, dmt_faixa, ativo, updated_at'
+        'id, codigo_sap, nome_amigavel, nome_tecnico_sap, unidade, tipo_calculo, grupo_dmt, dmt_faixa, equipamentos_permitidos, ativo, updated_at'
       )
       .eq('ativo', true)
       .order('codigo_sap', { ascending: true });
@@ -1131,6 +1135,10 @@ export async function saveActivityAsAdmin(
           tipo_calculo: activity.tipo_calculo,
           grupo_dmt: activity.grupo_dmt || null,
           dmt_faixa: activity.dmt_faixa || null,
+          equipamentos_permitidos:
+            activity.equipamentos_permitidos && activity.equipamentos_permitidos.length > 0
+              ? activity.equipamentos_permitidos
+              : null,
           ativo: activity.ativo,
           updated_at: now,
         })
@@ -1174,6 +1182,10 @@ export async function saveActivityAsAdmin(
         tipo_calculo: activity.tipo_calculo,
         grupo_dmt: activity.grupo_dmt || null,
         dmt_faixa: activity.dmt_faixa || null,
+        equipamentos_permitidos:
+          activity.equipamentos_permitidos && activity.equipamentos_permitidos.length > 0
+            ? activity.equipamentos_permitidos
+            : null,
         ativo: activity.ativo,
         updated_at: now,
       })
